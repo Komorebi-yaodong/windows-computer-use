@@ -16,7 +16,7 @@
 [![Platform Windows](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](src/win_cu)
 [![MCP Ready](https://img.shields.io/badge/Protocol-MCP-10B981)](src/win_cu/mcp_server.py)
 [![Tests](https://img.shields.io/badge/Tests-56%20Passed-22C55E)](tests/)
-[![Release](https://img.shields.io/badge/Release-v0.5.1-6366F1)](https://github.com/gongzhang9396-ui/windows-computer-use/releases/tag/v0.5.1)
+[![Release](https://img.shields.io/badge/Release-v0.6.0-6366F1)](https://github.com/gongzhang9396-ui/windows-computer-use/releases/tag/v0.6.0)
 [![License MIT](https://img.shields.io/badge/License-MIT-F59E0B)](LICENSE)
 [![Glama MCP Server](https://glama.ai/mcp/servers/gongzhang9396-ui/windows-computer-use/badges/score.svg)](https://glama.ai/mcp/servers/gongzhang9396-ui/windows-computer-use)
 
@@ -157,6 +157,8 @@ npx --yes @deepseek-ai/dsh web --patch ./dsh.local.patch.yml
 ```
 
 将生成的服务条目加入 WorkBuddy 自定义 MCP 配置，并在本地任务中启用。支持 `--image-mode text` 纯文本模式（适配不支持识图的模型）、20 秒默认 Python 执行预算和保留其他服务的配置合并。详见 [WorkBuddy 接入指南及验证记录](docs/workbuddy.md)。
+
+> **WorkBuddy 使用提示**：如果在 WorkBuddy 中遇到**无法移动鼠标或无法打开本机文件**，将 WorkBuddy 里的**沙箱关闭**即可恢复正常。
 
 参考 [`plugin/mcp_config.json`](plugin/mcp_config.json)，在 MCP 客户端中指向本地虚拟环境：
 

@@ -6,7 +6,7 @@
 
 ## 安装与配置
 
-在本分支的项目根目录使用 PowerShell：
+在项目根目录使用 PowerShell：
 
 ```powershell
 python -m venv .venv
@@ -125,6 +125,10 @@ WorkBuddy 配置生成器将 `WIN_CU_CODE_TIMEOUT_S` 设为 20 秒；这是本�
 客户端库探针直接加载本机 WorkBuddy 安装包内的 MCP SDK，在隔离的 `.venv/workbuddy-node` 中补齐其 Node 依赖。验证了 16 个工具发现、窗口列表、中文、合成图片、持久状态、标准错误、超时、取消和 reset；没有调用模型 API。日志位于本机忽略目录 `.venv/workbuddy-tests.log`、`.venv/workbuddy-mcp1-tests.log`、`.venv/workbuddy-sdk-probe.log`。
 
 **尚未完成 WorkBuddy 应用界面和模型驱动的端到端验收**：没有修改用户现有 WorkBuddy 连接器配置；截图在聊天中的展示、模型图像理解及客户端停止按钮仍需按上述步骤验证。本机应用可执行文件版本为 5.5.2.0，不以客户端库探针替代整个产品的版本兼容承诺。
+
+## 常见问题
+
+- **无法移动鼠标或无法打开本机文件**：在 WorkBuddy 中运行本地桌面自动化任务时，如果出现鼠标无法移动、点击无响应或无法打开本机文件的情况，请在 WorkBuddy 设置/任务开关中**关闭沙箱（Sandbox）**即可恢复正常。
 
 ## 参考
 
