@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import time
@@ -258,32 +259,120 @@ def find_ffprobe_binary() -> str | None:
 
 
 def probe_video_meta(video_path: Path) -> tuple[float, int, int]:
-    """Return (duration_s, width, height) of an MP4 video via ffprobe."""
-    ffprobe = find_ffprobe_binary()
-    if not ffprobe or not video_path.exists():
+    """Return (duration_s, width, height) of an MP4 video via ffprobe, with ffmpeg -i stderr fallback."""
+    if not video_path.exists():
         return 0.0, 1920, 1040
+
+    ffprobe = find_ffprobe_binary()
+    if ffprobe:
+        try:
+            res = subprocess.run(
+                [
+                    ffprobe,
+                    "-v", "error",
+                    "-select_streams", "v:0",
+                    "-show_entries", "stream=width,height:format=duration",
+                    "-of", "json",
+                    str(video_path),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            data = json.loads(res.stdout)
+            dur = float((data.get("format") or {}).get("duration") or 0.0)
+            streams = data.get("streams") or [{}]
+            w = int(streams[0].get("width") or 1920)
+            h = int(streams[0].get("height") or 1040)
+            if dur > 0 or (w > 0 and h > 0):
+                return dur, w, h
+        except Exception:
+            pass
+
+    ffmpeg = find_ffmpeg_binary()
+    if ffmpeg:
+        try:
+            res = subprocess.run(
+                [ffmpeg, "-i", str(video_path)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=10,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            stderr = res.stderr or ""
+            dur = 0.0
+            m_dur = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", stderr)
+            if m_dur:
+                dur = int(m_dur.group(1)) * 3600 + int(m_dur.group(2)) * 60 + float(m_dur.group(3))
+            w, h = 1920, 1040
+            m_res = re.search(r"Video:[^\r\n]*?,\s*(\d{2,5})x(\d{2,5})(?:[\s,\[])", stderr)
+            if m_res:
+                w, h = int(m_res.group(1)), int(m_res.group(2))
+            return dur, w, h
+        except Exception:
+            pass
+
+    return 0.0, 1920, 1040
+
+
+def burn_subtitles_to_video(
+    video_path: Path,
+    ass_subtitles_path: Path,
+    out_mp4: Path,
+    crf: int = 20,
+) -> Path:
+    """Burn ASS subtitles onto a silent MP4 (no TTS/audio track) using local ffmpeg."""
+    ffmpeg = find_ffmpeg_binary()
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found on PATH; cannot burn subtitles into video.")
+    if not video_path.exists():
+        raise FileNotFoundError(f"Source video not found: {video_path}")
+    if not ass_subtitles_path.exists():
+        raise FileNotFoundError(f"ASS subtitle file not found: {ass_subtitles_path}")
+
+    work_dir = out_mp4.parent
+    work_dir.mkdir(parents=True, exist_ok=True)
+    local_ass = work_dir / "_burn_subs.ass"
+    if ass_subtitles_path.resolve() != local_ass.resolve():
+        local_ass.write_bytes(ass_subtitles_path.read_bytes())
+
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-i", str(video_path.resolve()),
+        "-vf", "ass=_burn_subs.ass",
+        "-c:v", "libx264",
+        "-preset", "veryfast",
+        "-crf", str(int(crf)),
+        "-pix_fmt", "yuv420p",
+        "-an",
+        "-movflags", "+faststart",
+        str(out_mp4.resolve()),
+    ]
     try:
-        res = subprocess.run(
-            [
-                ffprobe,
-                "-v", "error",
-                "-select_streams", "v:0",
-                "-show_entries", "stream=width,height:format=duration",
-                "-of", "json",
-                str(video_path),
-            ],
+        proc = subprocess.run(
+            cmd,
+            cwd=str(work_dir),
             capture_output=True,
             text=True,
-            timeout=10,
+            encoding="utf-8",
+            errors="replace",
+            timeout=300,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        data = json.loads(res.stdout)
-        dur = float((data.get("format") or {}).get("duration") or 0.0)
-        streams = data.get("streams") or [{}]
-        w = int(streams[0].get("width") or 1920)
-        h = int(streams[0].get("height") or 1040)
-        return dur, w, h
-    except Exception:
-        return 0.0, 1920, 1040
+    finally:
+        if local_ass.exists():
+            try:
+                local_ass.unlink()
+            except Exception:
+                pass
+
+    if proc.returncode != 0 or not out_mp4.exists():
+        raise RuntimeError(f"ffmpeg subtitle burn failed (rc={proc.returncode}): {proc.stderr[-600:]}")
+    return out_mp4
 
 
 def mux_video_with_narration(
@@ -437,8 +526,17 @@ class DemoNarrationRecord:
     wav_path: str
 
 
+@dataclass
+class DemoCaptionRecord:
+    index: int
+    t_start_s: float
+    t_end_s: float
+    text: str
+    explicit_duration: bool = False
+
+
 class DemoRecorder:
-    """Manages a human-paced Demo / Tutorial recording session with multi-app screen capture & MiMo TTS."""
+    """Manages a human-paced Demo / Tutorial recording session with multi-app screen capture, silent captions & optional MiMo TTS."""
 
     def __init__(self) -> None:
         self.active: bool = False
@@ -448,9 +546,11 @@ class DemoRecorder:
         self.humanize: bool = True
         self.step_pause_ms: int = 700
         self.burn_caption: bool = False
+        self.auto_record_actions: bool = True
         self.started_at: float = 0.0
         self.steps: list[DemoStepRecord] = []
         self.narrations: list[DemoNarrationRecord] = []
+        self.captions: list[DemoCaptionRecord] = []
         self._ffmpeg_proc: subprocess.Popen | None = None
         self.video_path: Path | None = None
         self._video_rect: Rect | None = None
@@ -512,9 +612,10 @@ class DemoRecorder:
         tts_model: str = "auto",
         tts_voice_ref: str | None = None,
         tts_style: str | None = None,
+        auto_record_actions: bool = True,
     ) -> str:
         if self.active:
-            self.stop(build_docx=False, mux_audio=False)
+            self.stop(build_docx=False, mux_audio=False, burn_subtitles=False)
 
         out = Path(output_dir)
         (out / "clean").mkdir(parents=True, exist_ok=True)
@@ -528,9 +629,11 @@ class DemoRecorder:
         self.humanize = bool(humanize)
         self.step_pause_ms = max(0, int(step_pause_ms))
         self.burn_caption = bool(burn_caption)
+        self.auto_record_actions = bool(auto_record_actions)
         self.started_at = time.perf_counter()
         self.steps = []
         self.narrations = []
+        self.captions = []
         self.video_path = None
         self._ffmpeg_proc = None
         self._active_narration_end_mono = 0.0
@@ -642,6 +745,49 @@ class DemoRecorder:
             input_driver.check_safety_guard()
             time.sleep(min(0.1, max(0.0, target - time.perf_counter())))
 
+    def caption(
+        self,
+        text: str,
+        duration_s: float | None = None,
+        hold_s: float = 0.0,
+    ) -> DemoCaptionRecord:
+        """Record a zero-TTS explanatory subtitle cue synced to the live recording timeline."""
+        if not self.active or self.output_dir is None:
+            raise RuntimeError("No active demo session; call cua.demo.start(...) first.")
+        clean = " ".join(text.strip().split())
+        if not clean:
+            raise ValueError("caption text must not be empty.")
+
+        t_now = round(max(0.0, time.perf_counter() - self.started_at), 3)
+        if self.captions:
+            prev = self.captions[-1]
+            if not prev.explicit_duration:
+                # Smoothly stretch or trim the previous open caption right up to this cue
+                prev.t_end_s = round(max(prev.t_start_s + 0.35, min(prev.t_start_s + 15.0, t_now - 0.02)), 3)
+            elif prev.t_end_s > t_now - 0.02:
+                prev.t_end_s = round(max(prev.t_start_s + 0.35, t_now - 0.02), 3)
+            t_start = round(max(t_now, prev.t_end_s + 0.02), 3)
+        else:
+            t_start = t_now
+
+        explicit = duration_s is not None and float(duration_s) > 0
+        est_dur = float(duration_s) if explicit else max(2.6, min(10.0, len(clean) * 0.17 + 1.2))
+        rec = DemoCaptionRecord(
+            index=len(self.captions) + 1,
+            t_start_s=t_start,
+            t_end_s=round(t_start + est_dur, 3),
+            text=clean,
+            explicit_duration=explicit,
+        )
+        self.captions.append(rec)
+
+        if hold_s and float(hold_s) > 0:
+            target = time.perf_counter() + float(hold_s)
+            while time.perf_counter() < target:
+                input_driver.check_safety_guard()
+                time.sleep(min(0.1, max(0.0, target - time.perf_counter())))
+        return rec
+
     def record_step(
         self,
         description: str,
@@ -651,8 +797,11 @@ class DemoRecorder:
         target_point: tuple[int, int] | None = None,
         drag_to_point: tuple[int, int] | None = None,
         raw_img: Image.Image | None = None,
+        manual: bool = False,
     ) -> DemoStepRecord | None:
         if not self.active or self.output_dir is None:
+            return None
+        if not manual and not self.auto_record_actions:
             return None
 
         t_now = max(0.0, time.perf_counter() - self.started_at)
@@ -661,7 +810,7 @@ class DemoRecorder:
 
         clean_path = self.output_dir / "clean" / f"step_{step_num:03d}_clean.png"
         ann_path = self.output_dir / "steps" / f"step_{step_num:03d}_annotated.png"
-        img.save(clean_path, format="PNG", optimize=True)
+        img.save(clean_path, format="PNG", compress_level=1)
 
         ann_img = annotate_tutorial_image(
             raw_img=img,
@@ -673,7 +822,7 @@ class DemoRecorder:
             caption=description,
             burn_caption=self.burn_caption,
         )
-        ann_img.save(ann_path, format="PNG", optimize=True)
+        ann_img.save(ann_path, format="PNG", compress_level=1)
 
         if self.steps and self.steps[-1].t_end_s <= self.steps[-1].t_start_s + 0.1:
             self.steps[-1].t_end_s = max(self.steps[-1].t_start_s + 1.2, t_now)
@@ -728,15 +877,28 @@ class DemoRecorder:
             "capture_scope": self.capture_scope,
             "step_count": len(self.steps),
             "narration_count": len(self.narrations),
+            "caption_count": len(self.captions),
             "video": str(self.video_path) if self.video_path and self.video_path.exists() else None,
             "steps": [asdict(s) for s in self.steps],
             "narrations": [asdict(n) for n in self.narrations],
+            "captions": [asdict(c) for c in self.captions],
         }
         json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         artifacts["steps_json"] = str(json_path)
 
+        # Resolve video dimensions/duration once for ASS subtitle alignment
+        has_video = bool(self.video_path and self.video_path.exists())
+        if has_video and self.video_path is not None:
+            vid_dur, vw, vh = probe_video_meta(self.video_path)
+        else:
+            vid_dur = 0.0
+            vw = self._video_rect.width if self._video_rect else 1920
+            vh = self._video_rect.height if self._video_rect else 1040
+
         # 2. subtitles.srt (step-based, strictly non-overlapping)
         srt_lines: list[str] = []
+        step_clean_cues: list[tuple[float, float, str]] = []
+        has_manual_steps = any(s.action == "verify" for s in self.steps)
         for idx, s in enumerate(self.steps):
             t_start = s.t_start_s
             t_end = s.t_end_s
@@ -749,21 +911,59 @@ class DemoRecorder:
             srt_lines.append(f"{_fmt_srt_time(t_start)} --> {_fmt_srt_time(t_end)}")
             srt_lines.append(f"步骤 {s.step}：{s.description}")
             srt_lines.append("")
+
+        # Build clean subtitle cues from steps (filtering raw pixel-click noise when curated verify steps exist)
+        src_steps = [
+            s for s in self.steps
+            if (not has_manual_steps) or s.action == "verify" or not s.description.startswith("点击位置 (")
+        ]
+        for idx, s in enumerate(src_steps):
+            ts = s.t_start_s
+            if idx + 1 < len(src_steps):
+                te = max(ts + 0.35, src_steps[idx + 1].t_start_s - 0.03)
+            else:
+                fallback_end = max(s.t_end_s, ts + 2.0)
+                te = max(ts + 0.35, min(vid_dur - 0.05, max(fallback_end, vid_dur - 0.05))) if vid_dur > ts + 0.4 else fallback_end
+            step_clean_cues.append((round(ts, 3), round(te, 3), s.description))
+
         srt_path = out / "subtitles.srt"
         srt_path.write_text("\n".join(srt_lines), encoding="utf-8")
         artifacts["subtitles_srt"] = str(srt_path)
 
+        # 2.2 Silent explanatory captions (zero-TTS) -> caption_subtitles.srt + caption_subtitles.ass
+        caption_ass_path: Path | None = None
+        if self.captions:
+            csrt_lines: list[str] = []
+            cass_cues: list[tuple[float, float, str]] = []
+            for idx, c in enumerate(self.captions):
+                ts = c.t_start_s
+                if idx + 1 < len(self.captions):
+                    next_start = self.captions[idx + 1].t_start_s
+                    te = min(c.t_end_s, max(ts + 0.35, next_start - 0.02))
+                else:
+                    if not c.explicit_duration and vid_dur > ts + 0.4:
+                        te = min(vid_dur - 0.05, max(c.t_end_s, min(vid_dur - 0.05, ts + 15.0)))
+                    elif vid_dur > ts + 0.4:
+                        te = min(vid_dur - 0.05, c.t_end_s)
+                    else:
+                        te = c.t_end_s
+                te = round(max(ts + 0.3, te), 3)
+                csrt_lines.extend([str(idx + 1), f"{_fmt_srt_time(ts)} --> {_fmt_srt_time(te)}", c.text, ""])
+                cass_cues.append((ts, te, c.text))
+
+            csrt_path = out / "caption_subtitles.srt"
+            csrt_path.write_text("\n".join(csrt_lines), encoding="utf-8")
+            caption_ass_path = write_ass_subtitles(cass_cues, out / "caption_subtitles.ass", play_res_x=vw, play_res_y=vh)
+            artifacts["caption_srt"] = str(csrt_path)
+            artifacts["caption_ass"] = str(caption_ass_path)
+
         # 2.5 Narration timeline WAV + SRT + ASS + Muxed Narrated MP4
         if self.narrations:
-            vid_dur, vw, vh = (
-                probe_video_meta(self.video_path)
-                if (self.video_path and self.video_path.exists())
-                else (self.narrations[-1].t_end_s + 0.5, 1920, 1040)
-            )
+            narr_dur = vid_dur if vid_dur > 0 else (self.narrations[-1].t_end_s + 0.5)
             wav_cues = [(n.t_start_s, Path(n.wav_path)) for n in self.narrations if Path(n.wav_path).exists()]
             if wav_cues:
                 master_wav = out / "narration_timeline.wav"
-                _, intervals = tts_engine.build_timeline_wav(wav_cues, total_duration_s=vid_dur, out_wav=master_wav)
+                _, intervals = tts_engine.build_timeline_wav(wav_cues, total_duration_s=narr_dur, out_wav=master_wav)
                 artifacts["narration_wav"] = str(master_wav)
 
                 nsrt_lines: list[str] = []
@@ -777,7 +977,7 @@ class DemoRecorder:
                 artifacts["narration_srt"] = str(nsrt_path)
                 artifacts["narration_ass"] = str(nass_path)
 
-                if mux_audio and self.video_path and self.video_path.exists():
+                if mux_audio and has_video and self.video_path is not None:
                     try:
                         narrated_mp4 = out / "demo_narrated.mp4"
                         mux_video_with_narration(
@@ -790,8 +990,31 @@ class DemoRecorder:
                     except Exception as exc:
                         artifacts["narrated_mp4_error"] = str(exc)
 
+        # 2.8 Silent (no-TTS) automatic ASS subtitle burn -> demo_subtitled.mp4
+        if burn_subtitles and has_video and self.video_path is not None and "narrated_mp4" not in artifacts:
+            ass_to_burn = caption_ass_path
+            if ass_to_burn is None and step_clean_cues:
+                ass_to_burn = write_ass_subtitles(step_clean_cues, out / "subtitles.ass", play_res_x=vw, play_res_y=vh)
+                artifacts["subtitles_ass"] = str(ass_to_burn)
+            if ass_to_burn is not None and ass_to_burn.exists():
+                try:
+                    subtitled_mp4 = out / "demo_subtitled.mp4"
+                    burn_subtitles_to_video(
+                        video_path=self.video_path,
+                        ass_subtitles_path=ass_to_burn,
+                        out_mp4=subtitled_mp4,
+                    )
+                    artifacts["subtitled_mp4"] = str(subtitled_mp4)
+                except Exception as exc:
+                    artifacts["subtitled_mp4_error"] = str(exc)
+
         # 3. manual.md
-        md_lines = [f"# {self.title}", "", f"> 共记录 {len(self.steps)} 个操作步骤。", ""]
+        md_lines = [f"# {self.title}", "", f"> 共记录 {len(self.steps)} 个操作步骤，{len(self.captions)} 条讲解字幕。", ""]
+        if self.captions:
+            md_lines.extend(["## 讲解脉络", ""])
+            for c in self.captions:
+                md_lines.append(f"- `{c.t_start_s:05.1f}s` {c.text}")
+            md_lines.append("")
         for s in self.steps:
             rel_img = Path(s.annotated_png).relative_to(out).as_posix()
             md_lines.append(f"## 步骤 {s.step}：{s.description}")
@@ -823,8 +1046,27 @@ class DemoRecorder:
                     r.font.name = "微软雅黑"
                     r.font.color.rgb = RGBColor(0x0F, 0x3D, 0x6E)
 
-                meta = doc.add_paragraph(f"自动录制操作手册  |  共 {len(self.steps)} 个步骤")
+                meta_txt = f"自动录制实现手册  |  共 {len(self.steps)} 个关键步骤"
+                if self.captions:
+                    meta_txt += f"  |  {len(self.captions)} 条讲解字幕"
+                meta = doc.add_paragraph(meta_txt)
                 meta.runs[0].font.color.rgb = RGBColor(0x5A, 0x65, 0x73)
+
+                if self.captions:
+                    ch = doc.add_heading("一、全流程讲解脉络", level=1)
+                    for r in ch.runs:
+                        r.font.name = "微软雅黑"
+                    for c in self.captions:
+                        p_c = doc.add_paragraph(style="List Bullet")
+                        r_ts = p_c.add_run(f"[{c.t_start_s:05.1f}s] ")
+                        r_ts.bold = True
+                        r_ts.font.color.rgb = RGBColor(0x0F, 0x3D, 0x6E)
+                        p_c.add_run(c.text)
+
+                if self.steps:
+                    sh_root = doc.add_heading("二、图文操作步骤详解" if self.captions else "操作步骤详解", level=1)
+                    for r in sh_root.runs:
+                        r.font.name = "微软雅黑"
 
                 for s in self.steps:
                     sh = doc.add_heading(f"步骤 {s.step}：{s.description}", level=2)
@@ -868,6 +1110,7 @@ class DemoRecorder:
         )
         count = len(self.steps)
         ncount = len(self.narrations)
+        ccount = len(self.captions)
         title = self.title
         self.active = False
         return {
@@ -876,6 +1119,7 @@ class DemoRecorder:
             "capture_scope": self.capture_scope,
             "step_count": count,
             "narration_count": ncount,
+            "caption_count": ccount,
             "video": vid_msg or None,
             "artifacts": artifacts,
         }
@@ -888,7 +1132,9 @@ class DemoRecorder:
             "output_dir": str(self.output_dir) if self.output_dir else None,
             "humanize": self.humanize,
             "step_pause_ms": self.step_pause_ms,
+            "auto_record_actions": self.auto_record_actions,
             "step_count": len(self.steps),
             "narration_count": len(self.narrations),
+            "caption_count": len(self.captions),
             "recording_video": bool(self._ffmpeg_proc and self._ffmpeg_proc.poll() is None),
         }

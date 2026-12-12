@@ -1472,6 +1472,7 @@ class DesktopEngine:
         tts_model: str = "auto",
         tts_voice_ref: str | None = None,
         tts_style: str | None = None,
+        auto_record_actions: bool = True,
     ) -> str:
         scope_norm = "screen" if str(capture_scope).lower().strip() == "screen" else "window"
         if record_video:
@@ -1495,6 +1496,7 @@ class DesktopEngine:
             tts_model=tts_model,
             tts_voice_ref=tts_voice_ref,
             tts_style=tts_style,
+            auto_record_actions=auto_record_actions,
         )
 
     def demo_prepare_narrations(
@@ -1528,6 +1530,15 @@ class DesktopEngine:
     def demo_wait_narration(self, extra_s: float = 0.15) -> None:
         self.demo.wait_narration(extra_s=extra_s)
 
+    def demo_caption(
+        self,
+        text: str,
+        duration_s: float | None = None,
+        hold_s: float = 0.0,
+    ) -> str:
+        rec = self.demo.caption(text=text, duration_s=duration_s, hold_s=hold_s)
+        return f"Caption #{rec.index} [{rec.t_start_s:.2f}s->{rec.t_end_s:.2f}s]: {rec.text[:60]}"
+
     def demo_capture_step(
         self,
         description: str,
@@ -1538,7 +1549,7 @@ class DesktopEngine:
             raise RuntimeError("No active demo session; call desktop_demo(action='start', ...) first.")
         base = self._demo_window_rect()
         cap = base.normalized_to_subrect(*region).clip(win32_api.get_virtual_screen_rect()) if (region and len(region) == 4) else base
-        rec = self.demo.record_step(description=description, action=action, capture_rect=cap)
+        rec = self.demo.record_step(description=description, action=action, capture_rect=cap, manual=True)
         if rec is None:
             return "Failed to record step."
         return f"Recorded step {rec.step}: '{rec.description}' -> {rec.annotated_png}"

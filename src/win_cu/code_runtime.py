@@ -17,6 +17,7 @@ from PIL import Image
 
 from . import input_driver, vision
 from .engine import DesktopEngine
+from .execution import python_execution_limit
 from .models import IconMatch, Observation, Rect, TextMatch, WindowInfo
 
 
@@ -79,6 +80,7 @@ class _DemoFacade:
         tts_model: str = "auto",
         tts_voice_ref: str | None = None,
         tts_style: str | None = None,
+        auto_record_actions: bool = True,
     ) -> str:
         return self._engine.demo_start(
             output_dir=output_dir,
@@ -93,6 +95,7 @@ class _DemoFacade:
             tts_model=tts_model,
             tts_voice_ref=tts_voice_ref,
             tts_style=tts_style,
+            auto_record_actions=auto_record_actions,
         )
 
     def narrate(
@@ -113,6 +116,14 @@ class _DemoFacade:
 
     def wait_narration(self, extra_s: float = 0.15) -> None:
         self._engine.demo_wait_narration(extra_s=extra_s)
+
+    def caption(
+        self,
+        text: str,
+        duration_s: float | None = None,
+        hold_s: float = 0.0,
+    ) -> str:
+        return self._engine.demo_caption(text=text, duration_s=duration_s, hold_s=hold_s)
 
     def step(
         self,
@@ -679,13 +690,13 @@ class PersistentCodeRuntime:
         self._engine.reset_adaptive_cache()
         demo_msg = ""
         if self._engine.demo.active:
-            info = self._engine.demo.stop(build_docx=False)
+            info = self._engine.demo.stop(build_docx=False, mux_audio=False, burn_subtitles=False)
             demo_msg = f" Demo stopped ({info.get('step_count', 0)} steps)."
         self._init_namespace()
         rel_msg = f" Released held inputs: {released}." if released else ""
         return f"CUA runtime reset (namespace cleared, fresh `cua` ready).{rel_msg}{demo_msg}"
 
-    def run(self, code: str, max_images: int = 4) -> RunCodeResult:
+    def run(self, code: str, max_images: int = 4, timeout_s: float = 120.0) -> RunCodeResult:
         t0 = time.perf_counter()
         inspected_texts: list[str] = []
         inspected_images: list[tuple[bytes, str]] = []
@@ -728,7 +739,7 @@ class PersistentCodeRuntime:
         stdout_buf = io.StringIO()
         try:
             tree = ast.parse(code, filename="<desktop_run_code>", mode="exec")
-            with redirect_stdout(stdout_buf):
+            with redirect_stdout(stdout_buf), python_execution_limit(timeout_s):
                 if tree.body and isinstance(tree.body[-1], ast.Expr):
                     last_expr = ast.Expression(tree.body.pop().value)
                     if tree.body:
@@ -747,7 +758,9 @@ class PersistentCodeRuntime:
                 held_inputs=input_driver.get_held_inputs(),
                 elapsed_ms=int((time.perf_counter() - t0) * 1000),
             )
-        except Exception as exc:
+        except BaseException as exc:
+            # User SystemExit/KeyboardInterrupt must not terminate the MCP host.
+            # ExecutionInterrupted also unwinds here and releases held inputs.
             released = input_driver.release_all_held_inputs()
             tb = traceback.format_exc(limit=6)
             return RunCodeResult(
@@ -763,6 +776,12 @@ class PersistentCodeRuntime:
 
 
 API_REFERENCE_DOC = """# windows-computer-use v0.5 `cua` Python API Reference (`desktop_run_code`)
+
+This is synchronous Python, not the DeepSeek Harness native JavaScript cua API.
+Variables persist for this server process; reconnect/restart creates a fresh session.
+desktop_run_code accepts timeout_s (default 120, maximum 600). Cancellation and
+timeouts are cooperative: native/blocking calls must return before interruption.
+This Python environment is not sandboxed. Use one workflow per desktop.
 
 Persistent Python session: variables and `cua` stay alive across calls.
 Use `inspect(*values)` to show ONLY selected text, `Observation`, `TextMatch`/`IconMatch` lists, or `PIL.Image` to the LLM (keeps context tiny!).
@@ -810,10 +829,11 @@ Use `inspect(*values)` to show ONLY selected text, `Observation`, `TextMatch`/`I
 ## Opt-In Demo / Tutorial Recording (`cua.demo` — OFF by default)
 - `cua.demo.configure_tts(voice="clone"|"白桦"|"design", model="auto", voice_ref_path=..., style_prompt=...)`
 - `cua.demo.prepare_narrations(texts)`  (parallel pre-synthesis into local cache)
-- `cua.demo.start(output_dir, title="...", capture_scope="window"|"screen", humanize=True, step_pause_ms=700, burn_caption=False, record_video=False, fps=30, tts_voice=None)`
+- `cua.demo.start(output_dir, title="...", capture_scope="window"|"screen", humanize=True, step_pause_ms=700, burn_caption=False, record_video=False, fps=30, tts_voice=None, auto_record_actions=True)`
+- `cua.demo.caption(text, duration_s=None, hold_s=0.0)`  (zero-TTS live explanatory subtitle cue; auto-burned into `demo_subtitled.mp4` on `stop(mux_audio=False, burn_subtitles=True)`)
 - `cua.demo.narrate(text, wait=True|False, subtitle=None, hold_extra_s=0.25)` / `cua.demo.wait_narration(extra_s=0.15)`
 - `cua.demo.step(description, action="verify", region=None)`
-- `cua.demo.stop(build_docx=True, mux_audio=True, burn_subtitles=True) -> dict`
+- `cua.demo.stop(build_docx=True, mux_audio=True, burn_subtitles=True) -> dict`  (auto-exports `demo_subtitled.mp4` when `burn_subtitles=True` without TTS, or `demo_narrated.mp4` with TTS)
 
 ## Background Non-Activating Helpers
 - `cua.bg_find_text(query, process=..., title=..., region=...) -> list[TextMatch]`

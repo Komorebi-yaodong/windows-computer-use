@@ -15,12 +15,23 @@
 [![CI](https://github.com/gongzhang9396-ui/windows-computer-use/actions/workflows/ci.yml/badge.svg)](https://github.com/gongzhang9396-ui/windows-computer-use/actions/workflows/ci.yml)
 [![Platform Windows](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](src/win_cu)
 [![MCP Ready](https://img.shields.io/badge/Protocol-MCP-10B981)](src/win_cu/mcp_server.py)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-26%20Passed-22C55E)](tests/test_core.py)
+[![Tests](https://img.shields.io/badge/Tests-56%20Passed-22C55E)](tests/)
 [![Release](https://img.shields.io/badge/Release-v0.5.1-6366F1)](https://github.com/gongzhang9396-ui/windows-computer-use/releases/tag/v0.5.1)
 [![License MIT](https://img.shields.io/badge/License-MIT-F59E0B)](LICENSE)
 [![Glama MCP Server](https://glama.ai/mcp/servers/gongzhang9396-ui/windows-computer-use/badges/score.svg)](https://glama.ai/mcp/servers/gongzhang9396-ui/windows-computer-use)
 
 ---
+
+## Windows desktop installer (v0.6)
+
+One installer supports Antigravity, WorkBuddy, and DeepSeek Harness, with multiple
+clients selectable during setup. It includes Python and the core dependencies;
+the target PC needs no source checkout. A system tray app controls service
+start/stop/exit, while each MCP connection has isolated Python state and acquires
+exclusive desktop control until `desktop_reset` or disconnect.
+
+See [installation, client settings, and build instructions](docs/desktop-install.md).
+This lean distribution excludes ffmpeg, speech models, and Word export dependencies.
 
 ## 15s Live Showcase (Everyday UIA Apps + Zero-UIA Unreal Engine 5.5)
 
@@ -87,6 +98,27 @@ Measured live on Windows 10/11 (`1920×1040`) across both native UIA apps (Calcu
 ---
 
 ## Quick Start
+
+### WorkBuddy
+
+After installing this branch into `.venv`, generate a local stdio MCP configuration:
+
+```powershell
+.\.venv\Scripts\python.exe -m win_cu.workbuddy_config --output workbuddy.local.mcp.json
+```
+
+Add the generated server entry to WorkBuddy's custom MCP configuration and enable it in a local task. The profile supports `--image-mode text`, a 20-second default Python execution budget, and merging existing configurations while preserving other servers. See the [WorkBuddy guide and validation results](docs/workbuddy.md). Protocol and client-library checks pass; application UI and model-driven end-to-end validation remain outstanding.
+
+### DeepSeek Harness
+
+Connect all 16 tools through the official `@deepseek-ai/dsh-mcp-client`. After installing this project into `.venv`, generate a patch with absolute paths for your machine:
+
+```powershell
+.\.venv\Scripts\python.exe -m win_cu.dsh_config --output dsh.local.patch.yml
+npx --yes @deepseek-ai/dsh web --patch ./dsh.local.patch.yml
+```
+
+See the [Harness integration guide](docs/deepseek-harness.md) and [implementation plan](docs/dsh-compatibility-plan.md). This server exposes synchronous Python `cua`, standard MCP errors, serialized execution, and cooperative cancellation. Screenshots require an image-capable model route and Harness attachments.
 
 ### Option A: Zero-Clone Run via `uvx` (Recommended)
 
@@ -184,7 +216,7 @@ python -m unittest discover -s tests -v
 windows-computer-use/
 ├── src/win_cu/               # Core engine (Win32 DPI / UIA / WinRT OCR / persistent REPL / opt-in demo recorder)
 ├── plugin/                   # Antigravity / MCP plugin manifest, rules, and skill definition
-├── tests/                    # 26 core unit tests (verified by GitHub Actions CI)
+├── tests/                    # 27 core + 9 Harness + 11 WorkBuddy + 9 Desktop installer tests (verified by GitHub Actions CI)
 ├── .github/                  # Windows/Linux CI workflow and PR/Issue templates
 ├── CONTRIBUTING.md           # Contributor setup & PR workflow guide
 ├── benchmarks/               # Clean UIA Set-of-Marks OCR benchmark image

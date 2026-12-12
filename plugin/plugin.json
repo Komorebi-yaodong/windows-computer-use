@@ -1,7 +1,7 @@
 {
   "name": "windows-computer-use",
   "displayName": "Windows Computer Use",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Control Windows desktop apps with DeepSeek-style persistent code execution (desktop_run_code), multi-app human-paced Demo/Video/Xiaomi MiMo Voice-Clone Narration/Word manual recording (desktop_demo), region-seeded UIA Set-of-Marks, and native WinRT OCR.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

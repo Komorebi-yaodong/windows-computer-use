@@ -317,6 +317,82 @@ class TestV3RuntimeAndDemoRecorder(unittest.TestCase):
                 self.assertGreater(dur_s, 0.85)
                 self.assertLess(dur_s, 1.25)
 
+    def test_v32_silent_captions_auto_subtitle_burn_and_ffmpeg_meta_probe(self) -> None:
+        import subprocess
+        from unittest import mock
+
+        raw_img = Image.new("RGB", (640, 360), (20, 35, 55))
+        cap_rect = Rect(0, 0, 640, 360)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            rec = demo_recorder.DemoRecorder()
+            rec.start(
+                tdir,
+                title="UE5.5 水库开闸放水无TTS字幕测试",
+                record_video=False,
+                auto_record_actions=False,
+            )
+            # Implicit action step should be skipped when auto_record_actions=False
+            skipped = rec.record_step(
+                description="点击位置 (100, 100)",
+                action="click(100, 100)",
+                capture_rect=cap_rect,
+                raw_img=raw_img,
+                manual=False,
+            )
+            self.assertIsNone(skipped)
+
+            # Live silent captions (zero TTS) + curated manual milestone step
+            c1 = rec.caption("第一步：用伯努利方程计算水库闸门出流速度")
+            c2 = rec.caption("第二步：驱动 Niagara 水柱轨迹并触发水花溅射")
+            self.assertEqual(c1.index, 1)
+            self.assertEqual(c2.index, 2)
+            self.assertLessEqual(c1.t_end_s, c2.t_start_s)
+
+            kept = rec.record_step(
+                description="蓝图连线并运行开闸模拟",
+                action="verify",
+                capture_rect=cap_rect,
+                raw_img=raw_img,
+                manual=True,
+            )
+            self.assertIsNotNone(kept)
+
+            # If local ffmpeg is available, generate a real 1.5s test MP4 to verify end-to-end silent burn + probe fallback
+            ff = demo_recorder.find_ffmpeg_binary()
+            if ff:
+                fake_mp4 = tdir / "demo_recording.mp4"
+                subprocess.run(
+                    [
+                        ff, "-y", "-f", "lavfi", "-i", "color=c=0x18263A:s=640x360:d=1.5",
+                        "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                        str(fake_mp4),
+                    ],
+                    check=True,
+                    capture_output=True,
+                )
+                rec.video_path = fake_mp4
+                with mock.patch.object(demo_recorder, "find_ffprobe_binary", return_value=None):
+                    dur, vw, vh = demo_recorder.probe_video_meta(fake_mp4)
+                self.assertGreater(dur, 1.0)
+                self.assertEqual((vw, vh), (640, 360))
+
+            out = rec.stop(build_docx=True, mux_audio=False, burn_subtitles=True)
+            self.assertEqual(out["step_count"], 1)
+            self.assertEqual(out["caption_count"], 2)
+            self.assertEqual(out["narration_count"], 0)
+            arts = out["artifacts"]
+            self.assertTrue(Path(arts["caption_srt"]).exists())
+            self.assertTrue(Path(arts["caption_ass"]).exists())
+            self.assertTrue(Path(arts["manual_docx"]).exists())
+            self.assertIn("伯努利方程", Path(arts["caption_ass"]).read_text(encoding="utf-8-sig"))
+            self.assertIn("讲解脉络", Path(arts["manual_md"]).read_text(encoding="utf-8"))
+            if ff:
+                self.assertIn("subtitled_mp4", arts, arts)
+                sub_mp4 = Path(arts["subtitled_mp4"])
+                self.assertTrue(sub_mp4.exists() and sub_mp4.stat().st_size > 2000)
+
 
 class TestV04CoordinateSafetyAndAdaptiveEngine(unittest.TestCase):
     def test_v04_tooltip_does_not_expand_capture_rect(self) -> None:

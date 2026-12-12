@@ -190,6 +190,7 @@ class EmergencyStopError(RuntimeError):
 # DeepSeek-inspired held input tracker so exceptions/resets/cancels release all held inputs in LIFO order.
 _held_lock = threading.Lock()
 _held_inputs: list[tuple[str, str]] = []  # e.g. [("key", "ctrl"), ("mouse", "left")]
+held_inputs_observer = None  # Managed worker crash-recovery journal; unset for normal MCP.
 
 
 def _record_held(kind: str, name: str, is_down: bool) -> None:
@@ -201,6 +202,8 @@ def _record_held(kind: str, name: str, is_down: bool) -> None:
         else:
             if key in _held_inputs:
                 _held_inputs.remove(key)
+        if held_inputs_observer is not None:
+            held_inputs_observer(list(_held_inputs))
 
 
 def get_held_inputs() -> list[str]:
@@ -258,6 +261,14 @@ def release_all_held_inputs() -> list[str]:
         snapshot = list(reversed(_held_inputs))
         _held_inputs.clear()
 
+    released = release_input_snapshot(snapshot)
+    if held_inputs_observer is not None:
+        held_inputs_observer([])
+    return released
+
+
+def release_input_snapshot(snapshot: list) -> list[str]:
+    """Best-effort recovery of only the inputs recorded by a managed worker."""
     released: list[str] = []
     for kind, name in snapshot:
         try:
@@ -278,6 +289,8 @@ def check_safety_guard(
     takeover_threshold_px: int = 90,
 ) -> None:
     """Abort immediately if user hits emergency hotkey, slams mouse to top-left corner, or grabs mouse."""
+    from .execution import checkpoint
+    checkpoint()
     # Emergency hotkey: Ctrl + Alt + Shift + Q or Pause key
     if win32_api.is_key_pressed(0x13):  # VK_PAUSE
         raise EmergencyStopError("Emergency stop triggered via Pause key.")

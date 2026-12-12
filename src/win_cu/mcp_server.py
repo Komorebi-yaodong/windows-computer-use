@@ -6,15 +6,23 @@ import base64
 import json
 import sys
 import time
-from typing import Any
+from typing import Any, NoReturn
 
 try:
     from mcp.server.mcpserver import MCPServer
+    from mcp.server.mcpserver.exceptions import ToolError
+    _MCP_V1 = False
 except ImportError:  # pragma: no cover - fallback for mcp 1.x FastMCP
     from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore[assignment]
+    from mcp.server.fastmcp.exceptions import ToolError
+    _MCP_V1 = True
 from mcp.types import ImageContent, TextContent
 
 from .models import Observation
+from .mcp_dispatch import DesktopDispatcher
+from .mcp_settings import MCPSettings
+
+_settings = MCPSettings.from_env()
 
 if sys.platform == "win32":
     from .code_runtime import API_REFERENCE_DOC, PersistentCodeRuntime
@@ -45,11 +53,35 @@ mcp = MCPServer(
         "Use `desktop_demo` (or `cua.demo`) to record human-paced tutorials with cubic Bezier mouse glides, "
         "StackShot-style red-box numbered screenshots, SRT subtitles, Word manuals, and optional ffmpeg MP4. "
         "Physical kill-switch: move mouse to top-left corner or press Pause / Ctrl+Alt+Shift+Q."
+        " This server's cua API is synchronous Python; use its own API reference rather than a client's native computer-use API. "
+        "First call desktop_run_code(get_api_reference=True). Prefer UIA/OCR text grounding, "
+        "explicit coordinate spaces and verification after changes. Use include_image=False "
+        "for text-only models; screenshots require image input support. Python variables and "
+        "target windows are shared within this server process and reset on restart. Run only "
+        "one workflow per desktop. Calls are serialized; cancellation/timeouts are cooperative "
+        "and cannot interrupt a blocking native call until it returns. Python is not sandboxed."
+        + _settings.instructions
     ),
 )
 
 _engine = DesktopEngine()
 _runtime = PersistentCodeRuntime(_engine)
+
+
+def _release_inputs() -> None:
+    if sys.platform == "win32":
+        from .input_driver import release_all_held_inputs
+        release_all_held_inputs()
+
+
+_dispatcher = DesktopDispatcher(_release_inputs, interruption_error=ToolError)
+
+
+def _desktop_tool():
+    def register(fn):
+        mcp.tool()(_dispatcher.wrap(fn))
+        return fn  # Keep the synchronous Python API and its signature intact.
+    return register
 
 
 def _obs_to_blocks(
@@ -58,16 +90,28 @@ def _obs_to_blocks(
     uia_diff_only: bool = False,
     include_image: bool = True,
 ) -> list[TextContent | ImageContent]:
+    text_mode = include_image and _settings.image_mode == "text"
+    include_image = include_image and not text_mode
     if include_image and not obs.unchanged and obs.annotated_image_bytes is None:
         _engine.ensure_observation_bytes(obs)
     body = _engine.format_observation_text(obs, uia_diff_only=uia_diff_only)
     text = f"{prefix}\n{body}" if prefix else body
     blocks: list[TextContent | ImageContent] = [TextContent(type="text", text=text)]
+    if text_mode:
+        blocks.append(_image_omitted())
     if include_image and obs.annotated_image_bytes and not obs.unchanged:
         mime = "image/png" if obs.image_format == "png" else "image/jpeg"
         b64 = base64.b64encode(obs.annotated_image_bytes).decode("ascii")
         blocks.append(ImageContent(type="image", data=b64, mimeType=mime))
     return blocks
+
+
+def _image_omitted() -> TextContent:
+    return TextContent(
+        type="text",
+        text="[IMAGE_OMITTED] WIN_CU_IMAGE_MODE=text: image output is disabled. "
+        "Use UIA/OCR text or inspect textual values; image pixels have not been provided.",
+    )
 
 
 def _post_action_blocks(
@@ -89,12 +133,13 @@ def _post_action_blocks(
     return _obs_to_blocks(obs, prefix=summary, uia_diff_only=uia_diff_only, include_image=True)
 
 
-def _err(exc: Exception) -> list[TextContent]:
+def _err(exc: Exception) -> NoReturn:
     prefix = "[EMERGENCY_STOP] " if isinstance(exc, EmergencyStopError) else "[ERROR] "
-    return [TextContent(type="text", text=f"{prefix}{exc}")]
+    # Both MCP SDK generations map ToolError to a standard isError result.
+    raise ToolError(f"{prefix}{exc}") from exc
 
 
-@mcp.tool()
+@_desktop_tool()
 def desktop_windows(
     action: str = "list",
     hwnd: int | None = None,
@@ -163,7 +208,7 @@ def desktop_windows(
         return _err(exc)
 
 
-@mcp.tool()
+@_desktop_tool()
 def desktop_observe(
     scope: str = "window",
     hwnd: int | None = None,
@@ -228,7 +273,7 @@ def desktop_observe(
         return _err(exc)
 
 
-@mcp.tool()
+@_desktop_tool()
 def desktop_find_text(
     query: str,
     region: list[float] | None = None,
@@ -269,7 +314,7 @@ def desktop_find_text(
         return _err(exc)
 
 
-@mcp.tool()
+@_desktop_tool()
 def desktop_click_text(
     query: str,
     occurrence: int = 1,
@@ -323,7 +368,7 @@ def desktop_click_text(
         return _err(exc)
 
 
-@mcp.tool()
+@_desktop_tool()
 def desktop_wait_text(
     query: str,
     region: list[float] | None = None,
@@ -362,7 +407,7 @@ def desktop_wait_text(
         return _err(exc)
 
 
-@mcp.tool()
+@_desktop_tool()
 def desktop_click(
     element_id: int | None = None,
     x: float | None = None,
@@ -406,7 +451,7 @@ def desktop_click(
         return _err(exc)
 
 
-@mcp.tool()
+@_desktop_tool()
 def desktop_type(
     text: str,
     element_id: int | None = None,
@@ -446,7 +491,7 @@ def desktop_type(
         return _err(exc)
 
 
-@mcp.tool()
+@_desktop_tool()
 def desktop_hotkey(
     keys: str,
     observe_after: bool = True,
@@ -460,7 +505,7 @@ def desktop_hotkey(
         return _err(exc)
 
 
-@mcp.tool()
+@_desktop_tool()
 def desktop_drag(
     from_element_id: int | None = None,
     from_x: float | None = None,
@@ -497,7 +542,7 @@ def desktop_drag(
         return _err(exc)
 
 
-@mcp.tool()
+@_desktop_tool()
 def desktop_scroll(
     delta_y: int = 0,
     delta_x: int = 0,
@@ -526,7 +571,7 @@ def desktop_scroll(
         return _err(exc)
 
 
-@mcp.tool()
+@_desktop_tool()
 def desktop_batch(
     actions: list[dict[str, Any]],
     observe_after: bool = True,
@@ -555,7 +600,7 @@ def desktop_batch(
         return _err(exc)
 
 
-@mcp.tool()
+@_desktop_tool()
 def desktop_wait(
     mode: str = "stable",
     timeout_s: float = 10.0,
@@ -584,7 +629,7 @@ def desktop_wait(
         return _err(exc)
 
 
-@mcp.tool()
+@_desktop_tool()
 def desktop_clipboard(
     action: str = "get",
     text: str | None = None,
@@ -597,10 +642,11 @@ def desktop_clipboard(
         return _err(exc)
 
 
-@mcp.tool()
+@_desktop_tool()
 def desktop_run_code(
     code: str = "",
     get_api_reference: bool = False,
+    timeout_s: float = _settings.code_timeout_s,
 ) -> list[TextContent | ImageContent]:
     """Run persistent Python code with the pre-loaded `cua` desktop automation object (DeepSeek-style PTC).
 
@@ -609,12 +655,15 @@ def desktop_run_code(
     Call `inspect(*values)` inside your script to project ONLY selected text or screenshots back.
     On error, all held keys/mouse buttons are automatically released in reverse order.
     Pass `get_api_reference=True` to print the concise `cua` Python API cheat sheet.
+    timeout_s: Cooperative Python execution budget, greater than 0 and at most 600 seconds.
+        Default comes from WIN_CU_CODE_TIMEOUT_S (120 if unset); see the tool schema.
+        Native blocking calls cannot be interrupted until they return.
     """
     try:
         if get_api_reference or not code.strip():
-            return [TextContent(type="text", text=API_REFERENCE_DOC)]
+            return [TextContent(type="text", text=API_REFERENCE_DOC + "\n\nMCP session settings:" + _settings.instructions)]
 
-        res = _runtime.run(code)
+        res = _runtime.run(code, timeout_s=timeout_s)
         parts: list[str] = []
         status = "OK" if res.ok else "ERROR"
         parts.append(f"[{status}] desktop_run_code finished in {res.elapsed_ms}ms")
@@ -632,8 +681,12 @@ def desktop_run_code(
                 "Call cua.release_held() or desktop_reset() when done."
             )
 
+        if not res.ok:
+            raise ToolError("\n".join(parts))
         blocks: list[TextContent | ImageContent] = [TextContent(type="text", text="\n".join(parts))]
-        for img_bytes, mime in res.inspected_images:
+        if res.inspected_images and _settings.image_mode == "text":
+            blocks.append(_image_omitted())
+        for img_bytes, mime in res.inspected_images if _settings.image_mode == "inline" else ():
             b64 = base64.b64encode(img_bytes).decode("ascii")
             blocks.append(ImageContent(type="image", data=b64, mimeType=mime))
         return blocks
@@ -641,7 +694,7 @@ def desktop_run_code(
         return _err(exc)
 
 
-@mcp.tool()
+@_desktop_tool()
 def desktop_reset() -> list[TextContent]:
     """Reset the persistent `desktop_run_code` session, release all held keys/mouse buttons, and stop any active demo."""
     try:
@@ -650,7 +703,7 @@ def desktop_reset() -> list[TextContent]:
         return _err(exc)
 
 
-@mcp.tool()
+@_desktop_tool()
 def desktop_demo(
     action: str = "status",
     output_dir: str | None = None,
@@ -666,17 +719,20 @@ def desktop_demo(
     tts_voice: str | None = None,
     tts_voice_ref: str | None = None,
     wait: bool = True,
+    duration_s: float | None = None,
+    hold_s: float = 0.0,
+    auto_record_actions: bool = True,
     build_docx: bool = True,
     mux_audio: bool = True,
     burn_subtitles: bool = True,
 ) -> list[TextContent]:
-    """Control Human-Like Demo & Narrated Tutorial Recording mode (red-box PNGs, SRT/ASS, MiMo TTS voiceover, Word manual, multi-app MP4).
+    """Control Human-Like Demo & Tutorial Recording mode (red-box PNGs, SRT/ASS, silent captions or MiMo TTS voiceover, Word manual, multi-app MP4).
 
     Args:
-        action: 'start' | 'step' | 'narrate' | 'stop' | 'status'.
-        output_dir: Directory to save clean PNGs, red-box step PNGs, steps.json, subtitles.srt, manual.md, manual.docx, demo_recording.mp4, and demo_narrated.mp4.
+        action: 'start' | 'step' | 'caption' | 'narrate' | 'stop' | 'status'.
+        output_dir: Directory to save clean PNGs, red-box step PNGs, steps.json, subtitles.srt, caption_subtitles.srt/.ass, manual.md, manual.docx, demo_recording.mp4, demo_subtitled.mp4, and demo_narrated.mp4.
         title: Document/tutorial title (for action='start').
-        description: Step caption (action='step') or narration script text (action='narrate').
+        description: Step caption (action='step'), silent explanatory subtitle (action='caption'), or spoken TTS narration script (action='narrate').
         humanize: Enable cubic Bezier smooth cursor movement & human-paced char-by-char typing (default True).
         step_pause_ms: Pause after each demo action for readable video pacing (default 700ms).
         burn_caption: Burn step text bar directly onto annotated PNGs (default False).
@@ -685,9 +741,12 @@ def desktop_demo(
         tts_voice: Optional MiMo TTS voice ('clone' uses saved ref audio, '白桦'/'冰糖'/'茉莉'/'苏打', or 'design').
         tts_voice_ref: Optional path to .mp3/.wav voice sample for Xiaomi MiMo v2.5 voice cloning.
         wait: For action='narrate', whether to wait until the voiceover finishes before returning (default True).
+        duration_s: Optional explicit subtitle duration in seconds for action='caption'.
+        hold_s: Optional pause in seconds after recording a caption so viewers can read it (action='caption').
+        auto_record_actions: Auto-capture step PNGs on every click/type/drag (default True; set False when using curated action='step' milestones).
         build_docx: Auto-generate illustrated Word manual (`manual.docx`) on action='stop' (default True).
         mux_audio: Auto-mix recorded MiMo TTS narrations into `demo_narrated.mp4` on action='stop' (default True).
-        burn_subtitles: Burn crisp Chinese ASS subtitles into `demo_narrated.mp4` (default True).
+        burn_subtitles: Auto-burn crisp Chinese ASS subtitles into `demo_narrated.mp4` (with TTS) or `demo_subtitled.mp4` (without TTS) on action='stop' (default True).
     """
     try:
         act = action.lower().strip()
@@ -705,12 +764,18 @@ def desktop_demo(
                 fps=fps,
                 tts_voice=tts_voice,
                 tts_voice_ref=tts_voice_ref,
+                auto_record_actions=auto_record_actions,
             )
             return [TextContent(type="text", text=msg)]
         if act == "step":
             if not description.strip():
                 raise ValueError("action='step' requires description.")
             msg = _engine.demo_capture_step(description=description, region=region)
+            return [TextContent(type="text", text=msg)]
+        if act == "caption":
+            if not description.strip():
+                raise ValueError("action='caption' requires description (subtitle text).")
+            msg = _engine.demo_caption(text=description, duration_s=duration_s, hold_s=hold_s)
             return [TextContent(type="text", text=msg)]
         if act == "narrate":
             if not description.strip():
@@ -726,13 +791,50 @@ def desktop_demo(
             return [TextContent(type="text", text=json.dumps(info, ensure_ascii=False, indent=2))]
         if act == "status":
             return [TextContent(type="text", text=json.dumps(_engine.demo_status(), ensure_ascii=False, indent=2))]
-        raise ValueError(f"Unknown demo action: {action!r} (expected start|step|narrate|stop|status)")
+        raise ValueError(f"Unknown demo action: {action!r} (expected start|step|caption|narrate|stop|status)")
     except Exception as exc:
         return _err(exc)
 
 
+async def _run_legacy_stdio() -> None:
+    """MCP 1.x waits for active requests on EOF; signal the worker first."""
+    import anyio
+    from anyio.abc import ObjectReceiveStream
+    from mcp.server.stdio import stdio_server
+
+    async with stdio_server() as (read_stream, write_stream):
+        class CancelOnEOF(ObjectReceiveStream):
+            async def receive(self):
+                try:
+                    return await read_stream.receive()
+                except anyio.EndOfStream:
+                    _dispatcher.cancel_all()
+                    scope.cancel()  # Do not send late results to a closed session.
+                    raise
+
+            async def aclose(self):
+                _dispatcher.cancel_all()
+                await read_stream.aclose()
+
+        # Same low-level entry point as FastMCP.run_stdio_async, with EOF relay.
+        with anyio.CancelScope() as scope:
+            await mcp._mcp_server.run(
+                CancelOnEOF(), write_stream, mcp._mcp_server.create_initialization_options()
+            )
+
+
 def main() -> None:
-    mcp.run(transport="stdio")
+    try:
+        if _MCP_V1:
+            import anyio
+            anyio.run(_run_legacy_stdio)
+        else:
+            mcp.run(transport="stdio")
+    finally:
+        # Wait for cancelled work to unwind before resetting shared state.
+        _dispatcher.close()
+        if sys.platform == "win32":
+            _runtime.reset()
 
 
 if __name__ == "__main__":

@@ -25,11 +25,12 @@ description: >-
      - **Relative Mouse**: Use `cua.mouse_move_rel(dx, dy, steps=..., duration_ms=...)` for mouse-locked 3D viewports, CAD orbit, games, or RDP relative pointers.
    - Any held key/mouse button (`cua.toggle_key` / `cua.toggle_mouse`) is tracked and automatically released in reverse order on error or `desktop_reset()`.
 
-0.5. **Human-Like Demo, Multi-App Screen Recording & MiMo Voice-Clone Narration (`desktop_demo` / `cua.demo` — v3.1)**:
-   - For writing operation manuals or recording narrated tutorial videos, call `cua.demo.start(output_dir=..., title=..., capture_scope="window"|"screen", humanize=True, record_video=True, tts_voice="clone")`.
-   - Use `capture_scope="screen"` for multi-app tutorials (e.g., Unreal Engine 5 ↔ Blender ↔ VS Code ↔ Browser) so one continuous MP4 captures the entire work area without taskbars.
-   - Pre-synthesize voiceovers before recording via `cua.demo.prepare_narrations([...])` (uses Xiaomi MiMo v2.5 TTS / Voice Clone with deterministic local cache), then call `cua.demo.narrate("...", wait=True|False)` during recording (`wait=False` lets you speak WHILE typing code or clicking, followed by `cua.demo.wait_narration()`).
-   - Call `cua.demo.step(description="...")` for verification frames and `cua.demo.stop(build_docx=True, mux_audio=True, burn_subtitles=True)` to auto-export `steps.json`, `subtitles.srt`, `narration_subtitles.srt`, `manual.md`, `manual.docx`, `demo_recording.mp4`, and `demo_narrated.mp4` (voiceover + burned Chinese ASS subtitles).
+0.5. **Human-Like Demo, Multi-App Screen Recording, Silent Captions & Optional MiMo Voice-Clone Narration (`desktop_demo` / `cua.demo` — v3.2)**:
+   - For writing operation manuals or recording subtitled tutorial videos **without TTS**, call `cua.demo.start(output_dir=..., title=..., capture_scope="screen", humanize=True, record_video=True, tts_voice=None, auto_record_actions=False)`.
+   - Use `cua.demo.caption("...", hold_s=0.0)` (or `desktop_demo(action="caption", description="...")`) to drop zero-TTS live explanatory subtitles synced to the recording timeline, and `cua.demo.step(description="...")` for curated milestone screenshots (for `manual.docx`).
+   - On `cua.demo.stop(build_docx=True, mux_audio=False, burn_subtitles=True)`, the engine automatically probes video size via `ffprobe`/`ffmpeg`, writes `caption_subtitles.srt/.ass`, burns crisp Chinese ASS subtitles directly into `demo_subtitled.mp4` (no audio track), and builds `manual.md` + `manual.docx`.
+   - For narrated videos **with TTS**, pass `tts_voice="clone"`, pre-synthesize via `cua.demo.prepare_narrations([...])`, call `cua.demo.narrate("...", wait=True|False)`, and stop with `mux_audio=True, burn_subtitles=True` to produce `demo_narrated.mp4`.
+   - Use `capture_scope="screen"` for multi-app tutorials (e.g., Unreal Engine 5 ↔ Visual Studio / VS Code ↔ Blueprint) so one continuous MP4 captures the entire work area without taskbars.
    - While presenting an explainer document during a long background operation, use `cua.bg_find_text(...)` or `cua.is_url_ready(url)` to poll completion without stealing foreground focus.
 
 1. **Discover & Focus (`desktop_windows`)**:

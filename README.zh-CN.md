@@ -15,12 +15,18 @@
 [![CI](https://github.com/gongzhang9396-ui/windows-computer-use/actions/workflows/ci.yml/badge.svg)](https://github.com/gongzhang9396-ui/windows-computer-use/actions/workflows/ci.yml)
 [![Platform Windows](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](src/win_cu)
 [![MCP Ready](https://img.shields.io/badge/Protocol-MCP-10B981)](src/win_cu/mcp_server.py)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-26%20Passed-22C55E)](tests/test_core.py)
+[![Tests](https://img.shields.io/badge/Tests-56%20Passed-22C55E)](tests/)
 [![Release](https://img.shields.io/badge/Release-v0.5.1-6366F1)](https://github.com/gongzhang9396-ui/windows-computer-use/releases/tag/v0.5.1)
 [![License MIT](https://img.shields.io/badge/License-MIT-F59E0B)](LICENSE)
 [![Glama MCP Server](https://glama.ai/mcp/servers/gongzhang9396-ui/windows-computer-use/badges/score.svg)](https://glama.ai/mcp/servers/gongzhang9396-ui/windows-computer-use)
 
 ---
+
+## Windows 桌面安装版（v0.6）
+
+一个 EXE 安装包兼容反重力、WorkBuddy 和 DeepSeek Harness，安装时可多选，安装后也可从托盘修改接入设置。目标电脑不需要 Python 或源码。打开程序即启动服务，托盘可停止、重启或退出；各连接的 Python 状态独立，桌面控制权保持到 `desktop_reset` 或连接断开。
+
+详见[跨电脑部署与安装说明](docs/desktop-install.md)。精简包不包含 ffmpeg、语音模型和 Word 导出依赖。
 
 ## 15 秒全能力实机演示（日常 UIA 软件 + 零 UIA 虚幻引擎 UE 5.5）
 
@@ -87,6 +93,27 @@
 ---
 
 ## 快速开始
+
+### WorkBuddy
+
+安装本分支到 `.venv` 后，生成 WorkBuddy 的本地 stdio MCP 配置：
+
+```powershell
+.\.venv\Scripts\python.exe -m win_cu.workbuddy_config --output workbuddy.local.mcp.json
+```
+
+将生成的服务条目加入 WorkBuddy 自定义 MCP 配置，并在本地任务中启用。支持 `--image-mode text` 纯文本模式、20 秒默认 Python 执行预算和保留其他服务的配置合并。详见 [WorkBuddy 接入指南及验证记录](docs/workbuddy.md)。已验证 MCP 协议和客户端库；应用界面及模型端到端联调尚未完成。
+
+### DeepSeek Harness
+
+通过官方 `@deepseek-ai/dsh-mcp-client` 接入，保留全部 16 个工具。安装本项目后生成本机 patch：
+
+```powershell
+.\.venv\Scripts\python.exe -m win_cu.dsh_config --output dsh.local.patch.yml
+npx --yes @deepseek-ai/dsh web --patch ./dsh.local.patch.yml
+```
+
+详见 [Harness 接入指南](docs/deepseek-harness.md) 和 [兼容性改造计划](docs/dsh-compatibility-plan.md)。本项目的 `cua` 是同步 Python API；支持标准 MCP 错误、串行执行和协作取消，截图需要模型支持图像输入。
 
 ### 方式 A：`uvx` 零克隆一键启动（推荐）
 
@@ -181,7 +208,7 @@ python -m unittest discover -s tests -v
 windows-computer-use/
 ├── src/win_cu/               # 核心引擎（Win32 DPI / UIA / WinRT OCR / 持久代码执行 / 可选 Demo 录制）
 ├── plugin/                   # Antigravity / MCP 插件清单、规则与 Skill 定义
-├── tests/                    # 26 项核心单元测试（GitHub Actions CI 自动验证）
+├── tests/                    # 27 项核心 + 9 项 Harness + 11 项 WorkBuddy + 9 项安装版测试（GitHub Actions CI 自动验证）
 ├── .github/                  # Windows/Linux CI 工作流与 PR/Issue 模板
 ├── CONTRIBUTING.md           # 开源贡献与本地开发指南
 ├── benchmarks/               # 原生 UIA Set-of-Marks OCR 基准测试图

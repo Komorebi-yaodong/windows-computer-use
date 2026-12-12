@@ -1,0 +1,5 @@
+# Reproducible compatibility environment for the supported MCP 1.x baseline.
+# Older SDKs import a Pydantic internal removed by newer releases.
+mcp==1.16.0
+pydantic==2.12.5
+pydantic-settings==2.12.0

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "windows-computer-use"
-version = "0.5.1"
+version = "0.6.0"
 license = "MIT"
 readme = "README.md"
 description = "Windows Desktop Computer Use v0.5 (DPI-aware hybrid UIA/WinRT OCR + lightweight icon matching + fast <40ms observe + zero-OCR modal handling + local region waits + Win32 relative mouse + stateful desktop_run_code)."
@@ -34,7 +34,7 @@ classifiers = [
     "Topic :: Utilities",
 ]
 dependencies = [
-    "mcp>=1.6.0",
+    "mcp>=1.16.0",
     "mss>=10.0.0",
     "pillow>=11.0.0",
     "comtypes>=1.4.8; sys_platform == 'win32'",
@@ -46,6 +46,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+desktop = [
+    "pystray==0.19.5",
+    "PyYAML==6.0.3",
+]
 demo = [
     "python-docx>=1.1.0",
 ]
@@ -60,6 +64,9 @@ Glama = "https://glama.ai/mcp/servers/gongzhang9396-ui/windows-computer-use"
 windows-computer-use = "win_cu.mcp_server:main"
 win-cu = "win_cu.cli:main"
 win-cu-mcp = "win_cu.mcp_server:main"
+win-cu-dsh-config = "win_cu.dsh_config:main"
+win-cu-workbuddy-config = "win_cu.workbuddy_config:main"
+win-cu-desktop = "win_cu.desktop_app:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/win_cu"]
