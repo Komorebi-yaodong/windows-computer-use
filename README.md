@@ -22,17 +22,6 @@
 
 ---
 
-## Windows desktop installer (v0.6)
-
-One installer supports Antigravity, WorkBuddy, and DeepSeek Harness, with multiple
-clients selectable during setup. It includes Python and the core dependencies;
-the target PC needs no source checkout. A system tray app controls service
-start/stop/exit, while each MCP connection has isolated Python state and acquires
-exclusive desktop control until `desktop_reset` or disconnect.
-
-See [installation, client settings, and build instructions](docs/desktop-install.md).
-This lean distribution excludes ffmpeg, speech models, and Word export dependencies.
-
 ## 15s Live Showcase (Everyday UIA Apps + Zero-UIA Unreal Engine 5.5)
 
 100% live autonomous execution recorded with real-time `cua` commands — **native 46-box UIA Set-of-Marks → 1-turn REPL cross-app control → 1.4 ms OS modal guard → zero-UIA Unreal Engine 5.5 live 3D Transform, Blueprint compile, pure-Pillow icon Play & relative-mouse PIE**:
@@ -93,32 +82,11 @@ Measured live on Windows 10/11 (`1920×1040`) across both native UIA apps (Calcu
 - **Zero-Image Semantic Grounding**: `desktop_find_text`, `desktop_click_text`, `desktop_wait_text`
 - **Precision Input & Control**: `desktop_click`, `desktop_type`, `desktop_hotkey`, `desktop_drag`, `desktop_scroll`, `desktop_batch`, `desktop_wait`, `desktop_clipboard`
 - **Stateful Orchestration**: `desktop_run_code`, `desktop_reset`
-- **Opt-In Demo / SOP Recorder (Off by Default)**: `desktop_demo` (`start` / `step` / `narrate` / `stop` / `status`)
+- **Opt-In Demo / SOP Recorder (Off by Default)**: `desktop_demo` (`start` / `step` / `caption` / `narrate` / `stop` / `status`)
 
 ---
 
 ## Quick Start
-
-### WorkBuddy
-
-After installing this branch into `.venv`, generate a local stdio MCP configuration:
-
-```powershell
-.\.venv\Scripts\python.exe -m win_cu.workbuddy_config --output workbuddy.local.mcp.json
-```
-
-Add the generated server entry to WorkBuddy's custom MCP configuration and enable it in a local task. The profile supports `--image-mode text`, a 20-second default Python execution budget, and merging existing configurations while preserving other servers. See the [WorkBuddy guide and validation results](docs/workbuddy.md). Protocol and client-library checks pass; application UI and model-driven end-to-end validation remain outstanding.
-
-### DeepSeek Harness
-
-Connect all 16 tools through the official `@deepseek-ai/dsh-mcp-client`. After installing this project into `.venv`, generate a patch with absolute paths for your machine:
-
-```powershell
-.\.venv\Scripts\python.exe -m win_cu.dsh_config --output dsh.local.patch.yml
-npx --yes @deepseek-ai/dsh web --patch ./dsh.local.patch.yml
-```
-
-See the [Harness integration guide](docs/deepseek-harness.md) and [implementation plan](docs/dsh-compatibility-plan.md). This server exposes synchronous Python `cua`, standard MCP errors, serialized execution, and cooperative cancellation. Screenshots require an image-capable model route and Harness attachments.
 
 ### Option A: Zero-Clone Run via `uvx` (Recommended)
 
@@ -155,11 +123,40 @@ python -m venv .venv
 # Core desktop automation engine (recommended for everyday use)
 pip install -e .
 
-# Optional: Word SOP manual export (.docx)
-pip install -e ".[demo]"
+# Optional: Word SOP manual export (.docx) and/or Windows tray app
+pip install -e ".[demo,desktop]"
 ```
 
-> If you plan to use optional video recording or audio muxing, make sure `ffmpeg` is on your `PATH` (e.g. `winget install Gyan.FFmpeg`).
+> If you plan to use optional video recording, silent subtitle burn, or audio muxing, make sure `ffmpeg` is on your `PATH` (e.g. `winget install Gyan.FFmpeg`).
+
+### Option C: Windows Desktop Tray Installer (v0.6)
+
+A single Windows installer builds a standalone tray app supporting **Antigravity**, **WorkBuddy**, and **DeepSeek Harness** (multi-select during setup or configurable from the tray). It bundles Python and core dependencies so target PCs need no source checkout; each MCP connection gets isolated Python state and exclusive desktop ownership until `desktop_reset` or disconnect.
+
+See [installation, client settings, and build instructions](docs/desktop-install.md). This lean distribution excludes `ffmpeg`, speech models, and Word export dependencies.
+
+### Client-Specific Integrations
+
+#### DeepSeek Harness
+
+Connect all 16 tools through the official `@deepseek-ai/dsh-mcp-client`. After installing this project into `.venv`, generate a patch with absolute paths for your machine:
+
+```powershell
+.\.venv\Scripts\python.exe -m win_cu.dsh_config --output dsh.local.patch.yml
+npx --yes @deepseek-ai/dsh web --patch ./dsh.local.patch.yml
+```
+
+See the [Harness integration guide](docs/deepseek-harness.md) and [implementation plan](docs/dsh-compatibility-plan.md). This server exposes synchronous Python `cua`, standard MCP errors, serialized execution, and cooperative cancellation. Screenshots require an image-capable model route and Harness attachments.
+
+#### WorkBuddy
+
+After installing this project into `.venv`, generate a local stdio MCP configuration:
+
+```powershell
+.\.venv\Scripts\python.exe -m win_cu.workbuddy_config --output workbuddy.local.mcp.json
+```
+
+Add the generated server entry to WorkBuddy's custom MCP configuration and enable it in a local task. The profile supports `--image-mode text` (for text-only models), a 20-second default Python execution budget, and merging existing configurations while preserving other servers. See the [WorkBuddy guide and validation results](docs/workbuddy.md).
 
 Register the local virtual environment in [`plugin/mcp_config.json`](plugin/mcp_config.json) or your MCP client:
 

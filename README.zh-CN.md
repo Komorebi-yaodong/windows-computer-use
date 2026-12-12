@@ -22,12 +22,6 @@
 
 ---
 
-## Windows 桌面安装版（v0.6）
-
-一个 EXE 安装包兼容反重力、WorkBuddy 和 DeepSeek Harness，安装时可多选，安装后也可从托盘修改接入设置。目标电脑不需要 Python 或源码。打开程序即启动服务，托盘可停止、重启或退出；各连接的 Python 状态独立，桌面控制权保持到 `desktop_reset` 或连接断开。
-
-详见[跨电脑部署与安装说明](docs/desktop-install.md)。精简包不包含 ffmpeg、语音模型和 Word 导出依赖。
-
 ## 15 秒全能力实机演示（日常 UIA 软件 + 零 UIA 虚幻引擎 UE 5.5）
 
 下方为 **100% 实机自主运行录制 + 实时 `cua` 指令 HUD** —— **46 框原生 UIA 控件编号 → 1 轮 REPL 跨软件运算写中文 → 1.4 ms 系统弹窗秒拦截 → 零控件 UE 5.5 实时改 3D 场景、编译蓝图、纯 Pillow 图标进游戏与相对鼠标开火**：
@@ -88,32 +82,11 @@
 - **零图语义定位**：`desktop_find_text`、`desktop_click_text`、`desktop_wait_text`
 - **精准交互**：`desktop_click`、`desktop_type`、`desktop_hotkey`、`desktop_drag`、`desktop_scroll`、`desktop_batch`、`desktop_wait`、`desktop_clipboard`
 - **长流程编排**：`desktop_run_code`、`desktop_reset`
-- **按需录制 / 出片（默认关闭）**：`desktop_demo`（`start` / `step` / `narrate` / `stop` / `status`）
+- **按需录制 / 出片（默认关闭）**：`desktop_demo`（`start` / `step` / `caption` / `narrate` / `stop` / `status`）
 
 ---
 
 ## 快速开始
-
-### WorkBuddy
-
-安装本分支到 `.venv` 后，生成 WorkBuddy 的本地 stdio MCP 配置：
-
-```powershell
-.\.venv\Scripts\python.exe -m win_cu.workbuddy_config --output workbuddy.local.mcp.json
-```
-
-将生成的服务条目加入 WorkBuddy 自定义 MCP 配置，并在本地任务中启用。支持 `--image-mode text` 纯文本模式、20 秒默认 Python 执行预算和保留其他服务的配置合并。详见 [WorkBuddy 接入指南及验证记录](docs/workbuddy.md)。已验证 MCP 协议和客户端库；应用界面及模型端到端联调尚未完成。
-
-### DeepSeek Harness
-
-通过官方 `@deepseek-ai/dsh-mcp-client` 接入，保留全部 16 个工具。安装本项目后生成本机 patch：
-
-```powershell
-.\.venv\Scripts\python.exe -m win_cu.dsh_config --output dsh.local.patch.yml
-npx --yes @deepseek-ai/dsh web --patch ./dsh.local.patch.yml
-```
-
-详见 [Harness 接入指南](docs/deepseek-harness.md) 和 [兼容性改造计划](docs/dsh-compatibility-plan.md)。本项目的 `cua` 是同步 Python API；支持标准 MCP 错误、串行执行和协作取消，截图需要模型支持图像输入。
 
 ### 方式 A：`uvx` 零克隆一键启动（推荐）
 
@@ -150,11 +123,40 @@ python -m venv .venv
 # 仅安装核心桌面控制能力（推荐日常使用）
 pip install -e .
 
-# 如需导出 Word 图文手册（可选）
-pip install -e ".[demo]"
+# 可选：Word 图文手册导出 (.docx) 与 Windows 托盘桌面服务
+pip install -e ".[demo,desktop]"
 ```
 
-> 如需录屏或混音出片，请确保系统 PATH 中已安装 `ffmpeg`（例如 `winget install Gyan.FFmpeg`）。
+> 如需录屏、无 TTS 自动烧录字幕或混音出片，请确保系统 PATH 中已安装 `ffmpeg`（例如 `winget install Gyan.FFmpeg`）。
+
+### 方式 C：Windows 桌面托盘安装版（v0.6）
+
+支持打包成单个 Windows EXE 安装包，同时兼容 **Antigravity（反重力）**、**WorkBuddy** 和 **DeepSeek Harness**，安装时可多选，安装后也可随时在系统托盘切换接入设置。目标电脑无需预装 Python 或源码；托盘可控制服务启停与退出，各 MCP 连接 Python 状态隔离，桌面控制权独占至 `desktop_reset` 或断开。
+
+详见[跨电脑部署与安装说明](docs/desktop-install.md)。精简包不包含 `ffmpeg`、语音模型与 Word 导出依赖。
+
+### 客户端专项接入
+
+#### DeepSeek Harness
+
+通过官方 `@deepseek-ai/dsh-mcp-client` 接入，完整保留全部 16 个工具。安装本项目到 `.venv` 后一键生成本机 patch：
+
+```powershell
+.\.venv\Scripts\python.exe -m win_cu.dsh_config --output dsh.local.patch.yml
+npx --yes @deepseek-ai/dsh web --patch ./dsh.local.patch.yml
+```
+
+详见 [Harness 接入指南](docs/deepseek-harness.md) 和 [兼容性改造计划](docs/dsh-compatibility-plan.md)。本项目的 `cua` 是同步 Python API；支持标准 MCP 错误、串行执行和协作取消，截图需要模型支持图像输入。
+
+#### WorkBuddy
+
+安装本项目到 `.venv` 后，生成 WorkBuddy 的本地 stdio MCP 配置：
+
+```powershell
+.\.venv\Scripts\python.exe -m win_cu.workbuddy_config --output workbuddy.local.mcp.json
+```
+
+将生成的服务条目加入 WorkBuddy 自定义 MCP 配置，并在本地任务中启用。支持 `--image-mode text` 纯文本模式（适配不支持识图的模型）、20 秒默认 Python 执行预算和保留其他服务的配置合并。详见 [WorkBuddy 接入指南及验证记录](docs/workbuddy.md)。
 
 参考 [`plugin/mcp_config.json`](plugin/mcp_config.json)，在 MCP 客户端中指向本地虚拟环境：
 

@@ -7,7 +7,7 @@ name = "windows-computer-use"
 version = "0.6.0"
 license = "MIT"
 readme = "README.md"
-description = "Windows Desktop Computer Use v0.5 (DPI-aware hybrid UIA/WinRT OCR + lightweight icon matching + fast <40ms observe + zero-OCR modal handling + local region waits + Win32 relative mouse + stateful desktop_run_code)."
+description = "Windows Desktop Computer Use v0.6 (DPI-aware hybrid UIA/WinRT OCR + lightweight icon matching + fast <40ms observe + zero-OCR modal handling + safe WM_SYSCOMMAND/Qt5 restore + stateful desktop_run_code + DeepSeek/WorkBuddy/tray installer + zero-TTS live captions)."
 requires-python = ">=3.11"
 keywords = [
     "mcp",
@@ -47,8 +47,8 @@ dependencies = [
 
 [project.optional-dependencies]
 desktop = [
-    "pystray==0.19.5",
-    "PyYAML==6.0.3",
+    "pystray>=0.19.5",
+    "PyYAML>=6.0.3",
 ]
 demo = [
     "python-docx>=1.1.0",
