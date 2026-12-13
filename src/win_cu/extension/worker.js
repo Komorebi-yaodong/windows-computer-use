@@ -368,6 +368,16 @@ function inPage({op, target, value, limit, url}) {
     return {};
   }
   if (op === "fill") {
+    const dispatchPaste = node => {
+      try {
+        const dt = new DataTransfer();
+        dt.setData("text/plain", value);
+        const ev = new ClipboardEvent("paste", {clipboardData: dt, bubbles: true, cancelable: true});
+        return !node.dispatchEvent(ev); // true if editor called preventDefault() and handled paste
+      } catch {
+        return false;
+      }
+    };
     if (el.isContentEditable) {
       el.focus();
       const selection = window.getSelection();
@@ -377,16 +387,23 @@ function inPage({op, target, value, limit, url}) {
         selection.removeAllRanges();
         selection.addRange(range);
       }
-      const inserted = typeof document.execCommand === "function" && document.execCommand("insertText", false, value);
-      if (!inserted || (value.trim() && !el.textContent.trim())) {
-        el.textContent = value;
-        el.dispatchEvent(new InputEvent("input", {bubbles: true, inputType: "insertText", data: value}));
+      const handledByPaste = dispatchPaste(el);
+      if (!handledByPaste) {
+        document.execCommand?.("insertText", false, value);
+        if (value.trim() && !el.textContent.trim()) {
+          el.textContent = value;
+          el.dispatchEvent(new InputEvent("input", {bubbles: true, inputType: "insertText", data: value}));
+        }
       }
       el.dispatchEvent(new Event("change", {bubbles: true}));
       return {};
     }
     if (el.readOnly || !el.matches("textarea,input:is([type=text],[type=search],[type=email],[type=url],[type=tel],[type=number],:not([type]))")) {
       return {error: "Expected an editable text field"};
+    }
+    if (el.localName === "textarea" && el.closest(".CodeMirror")) {
+      el.focus();
+      if (dispatchPaste(el)) return {};
     }
     el.value = value;
     el.dispatchEvent(new InputEvent("input", {bubbles: true, inputType: "insertText", data: value}));
