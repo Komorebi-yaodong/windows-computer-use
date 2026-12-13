@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Windows Computer Use · 后台标签页",
+  "version": "1.0.0",
+  "description": "点击扩展图标连接本机 WinCU。AI 标签页自动归入 WinCU 分组；可随时切入围观，拖出分组、点击页面或按 Esc 即收回控制权。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAt7YpwK4CIMItNvz6IJ6/m0l/oyRyBsMVnNIQ9AVixtSeXETlonOubGWG5nMcXSEmFV08Pp5rzgNHQGx08ZxLyThkM7LqbYGw2kOBujBLMQr/XkNGqpE8Oyl27BhWGQC7kH31RaY/wRc7dxdY0qkCoa6XqXot7+4DC975Iyb7RSgxMsQUurVSPw7lSQzZbOwHM8ZF/8dZqUc8QAR9Leo+3OgQKIkz2aRjAHThvPo1uluJb2xT50yyYud2iVlMciBAqoX1wXD3LHqK203G3MzJcASibsnz4zh2z4LfWsfwLXqtqVZIqNRe8rYnEmZVopEQcb/XkgT14+rhei85vPuH6QIDAQAB",
+  "permissions": ["nativeMessaging", "scripting", "tabGroups"],
+  "host_permissions": ["https://*/*", "http://*/*"],
+  "background": {"service_worker": "worker.js"},
+  "action": {"default_title": "连接 Windows Computer Use 后台标签页"}
+}

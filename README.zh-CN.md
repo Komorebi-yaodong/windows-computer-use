@@ -88,6 +88,12 @@
 
 ## 快速开始
 
+### 在日常 Chrome / Edge 中使用后台标签页
+
+如果希望 AI 复用已登录的账号，同时自己继续浏览或打字，请先按下方方式 B 安装当前源码。在仓库目录运行 `.\.venv\Scripts\win-cu-desktop.exe --browser-install chrome`，Edge 用户将最后一个参数换成 `edge`。在浏览器扩展管理页加载命令输出的目录，点击扩展图标连接。看到 `ON` 后即可在 `desktop_run_code` 里调用 `cua.browser.open(url)`。
+
+AI 新建的后台页会自动归入紫色的 **`WinCU`** 标签页分组，并带有细边框与顶部状态条，方便随时切入围观；拖动标签页移出分组、在页面内点击/打字、按 `Esc` 或点“接管此页”即可永久收回控制权，再次点击扩展图标可断开全部页面。详见[安装、示例与限制](docs/browser.md)。
+
 ### 方式 A：`uvx` 零克隆一键启动（推荐）
 
 如果你的 Windows 10/11 已安装 [`uv`](https://docs.astral.sh/uv/)，无需手动 `git clone` 和建虚拟环境，直接在 MCP 客户端（Antigravity / Claude Desktop / Cursor / VS Code）里粘贴即可：

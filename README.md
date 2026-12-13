@@ -88,6 +88,10 @@ Measured live on Windows 10/11 (`1920×1040`) across both native UIA apps (Calcu
 
 ## Quick Start
 
+### Background tabs in Chrome and Edge
+
+Use Option B with this checkout, then run `.\.venv\Scripts\win-cu-desktop.exe --browser-install chrome` (or `edge`). Load the printed folder as an unpacked extension in your browser. Click its toolbar icon to connect. Once it shows `ON`, call `p = cua.browser.open(url)` inside `desktop_run_code`. New AI tabs open in a purple `WinCU` tab group sharing your profile's login state with a live indicator overlay; drag a tab out of the group, click/type in the page, press `Esc`, or click "Take over" to reclaim control permanently. See the [browser guide](docs/browser.md) for examples and limits.
+
 ### Option A: Zero-Clone Run via `uvx` (Recommended)
 
 If you have [`uv`](https://docs.astral.sh/uv/) installed on Windows 10/11, add this directly to your MCP client (Antigravity, Claude Desktop, Cursor, VS Code) with no manual `git clone` or `.venv`:

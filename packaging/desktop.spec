@@ -8,6 +8,7 @@ hidden += ["pystray._win32", "PIL.ImageDraw", "PIL.ImageFont", "win_cu.desktop_t
 datas = collect_data_files("winrt") + copy_metadata("mcp") + copy_metadata("mcp-types")
 datas += [(str(root / "LICENSE"), "."), (str(root / "docs/desktop-install.md"), ".")]
 datas += [(str(root / "build/desktop-notices.txt"), ".")]
+datas += [(str(root / "src/win_cu/extension"), "win_cu/extension")]
 a = Analysis([str(root / "packaging/desktop_entry.py")], pathex=[str(root / "src")],
              binaries=[], datas=datas, hiddenimports=hidden,
              excludes=["pytest", "numpy", "pandas", "matplotlib", "IPython", "docx", "lxml", "cv2"],

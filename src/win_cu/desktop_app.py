@@ -11,6 +11,12 @@ import sys
 
 
 def main(argv=None):
+    args_in = sys.argv[1:] if argv is None else argv
+    if args_in and args_in[0].startswith("chrome-extension://"):
+        from . import browser_host
+        if args_in[0] != browser_host.ORIGIN:
+            return 1
+        return browser_host.run()
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
@@ -20,6 +26,8 @@ def main(argv=None):
     modes.add_argument("--control", choices=("status", "start", "stop", "release", "shutdown"))
     modes.add_argument("--install-clients", help="Comma-separated client selections; export configs without starting service")
     modes.add_argument("--remove-integrations", action="store_true")
+    modes.add_argument("--browser-install", choices=("chrome", "edge"))
+    modes.add_argument("--browser-remove", choices=("chrome", "edge"))
     parser.add_argument("--client", choices=("antigravity", "workbuddy", "dsh"), default="workbuddy")
     parser.add_argument("--image-mode", choices=("inline", "text"), default="inline")
     parser.add_argument("--code-timeout-s", type=float, default=20)
@@ -30,6 +38,10 @@ def main(argv=None):
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         if stream is not None and hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
+    if args.browser_install or args.browser_remove:
+        from . import browser_host
+        browser_host.register(args.browser_install or args.browser_remove, bool(args.browser_remove))
+        return 0
     if args.worker:
         from . import input_driver
         journal = os.environ.get("WIN_CU_HELD_INPUTS_FILE")

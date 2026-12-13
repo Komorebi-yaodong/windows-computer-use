@@ -54,6 +54,8 @@ Name: "{userstartup}\Windows Computer Use"; Filename: "{app}\WindowsComputerUse.
 Filename: "{app}\WindowsComputerUse.exe"; Description: "Start Windows Computer Use / 启动桌面服务"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
+Filename: "{app}\WinCuMcp.exe"; Parameters: "--browser-remove chrome"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveChromeHost"
+Filename: "{app}\WinCuMcp.exe"; Parameters: "--browser-remove edge"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveEdgeHost"
 Filename: "{app}\WinCuMcp.exe"; Parameters: "--control shutdown"; Flags: runhidden waituntilterminated; RunOnceId: "StopService"
 Filename: "{app}\WinCuMcp.exe"; Parameters: "--remove-integrations"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveIntegrations"
 
