@@ -253,7 +253,7 @@ function inPage({op, target, value, limit, url}) {
     location.assign(url);
     return {};
   }
-  const controls = "button,a[href],input,textarea,select,[role=button],[role=link],[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox],[role=option],[role=tab],[contenteditable=true]";
+  const controls = "button,a[href],input,textarea,select,[role=button],[role=link],[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox],[role=option],[role=tab],[role=textbox],[contenteditable=true],[contenteditable='']";
   const skipTags = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "SVG", "HEAD"]);
   const blockTags = new Set([
     "DIV", "P", "LI", "TR", "SECTION", "ARTICLE", "HEADER", "FOOTER", "MAIN",
@@ -368,6 +368,23 @@ function inPage({op, target, value, limit, url}) {
     return {};
   }
   if (op === "fill") {
+    if (el.isContentEditable) {
+      el.focus();
+      const selection = window.getSelection();
+      if (selection) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+      const inserted = typeof document.execCommand === "function" && document.execCommand("insertText", false, value);
+      if (!inserted || (value.trim() && !el.textContent.trim())) {
+        el.textContent = value;
+        el.dispatchEvent(new InputEvent("input", {bubbles: true, inputType: "insertText", data: value}));
+      }
+      el.dispatchEvent(new Event("change", {bubbles: true}));
+      return {};
+    }
     if (el.readOnly || !el.matches("textarea,input:is([type=text],[type=search],[type=email],[type=url],[type=tel],[type=number],:not([type]))")) {
       return {error: "Expected an editable text field"};
     }

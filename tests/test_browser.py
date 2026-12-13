@@ -121,7 +121,8 @@ class ChromiumIntegration(unittest.TestCase):
             <title>工作页</title><body style="height:3000px">
             <input id="q" placeholder="搜索"><button onclick="document.querySelector('output').innerText =
             document.querySelector('input').value + localStorage.getItem('shared')">查询</button>
-            <output></output><button>同名</button><button>同名</button>
+            <output></output><div id="ce" contenteditable="true" aria-label="富文本"></div>
+            <button>同名</button><button>同名</button>
             <form target="user"><button>跨页提交</button></form>
             <a target="_blank" href="/next">下一页</a></body>""".encode())
 
@@ -134,7 +135,17 @@ class ChromiumIntegration(unittest.TestCase):
         front.goto(url + "/front")
         front.evaluate("localStorage.setItem('shared','已登录')")
         front.fill("#q", "用户输入")
-        worker = browser.service_workers[0] if browser.service_workers else browser.wait_for_event("serviceworker")
+        def get_worker():
+            for w in browser.service_workers:
+                if "idgfenpdplbfijeffflcoheecmoplnao" in w.url:
+                    return w
+            return None
+        worker = get_worker()
+        deadline = time.monotonic() + 8
+        while (not worker or not worker.evaluate("typeof toggleConnection === 'function'")) and time.monotonic() < deadline:
+            front.wait_for_timeout(100)
+            worker = get_worker()
+        self.assertIsNotNone(worker, f"service workers: {[w.url for w in browser.service_workers]}")
         worker.evaluate("toggleConnection()")
         deadline = time.monotonic() + 5
         while not worker.evaluate("chrome.action.getBadgeText({})") and time.monotonic() < deadline:
@@ -153,6 +164,7 @@ class ChromiumIntegration(unittest.TestCase):
         self.assertIn("HTTP(S)", run("p.goto('file:///example')", error=True))
         self.assertIn("中文已登录", run("p.fill('搜索','中文')\np.click('查询')\np.wait_text('已登录')\n"
                                    "inspect(p.get_text('css=output'))\nassert p.scroll(500)>0"))
+        self.assertIn("富文本内容", run("p.fill('富文本','富文本内容')\ninspect(p.get_text('css=#ce'))"))
         run("p.click('下一页')")
         ai.wait_for_url("**/next", timeout=3000)
         self.assertIn("/next", run("inspect(p.snapshot())"))
