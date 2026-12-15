@@ -1,5 +1,7 @@
 const pages = new Map();       // tabId -> {token, groupId}
 const windowGroups = new Map(); // windowId -> groupId
+const pendingUploads = new Map(); // uploadId -> {tabId, files: [{name, type, size, chunks}]}
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 let connection;
 
 function badge(text, title) {
@@ -95,6 +97,9 @@ function release(tabId, {ungroup = false, clearOverlay = false} = {}) {
   const entry = pages.get(tabId);
   if (!entry) return;
   pages.delete(tabId);
+  for (const [uid, up] of pendingUploads.entries()) {
+    if (up.tabId === tabId) pendingUploads.delete(uid);
+  }
   if (ungroup && entry.groupId != null) {
     chrome.tabs.ungroup(tabId).catch(() => {});
   }
@@ -108,6 +113,7 @@ function releaseAll() {
   for (const tabId of tabIds) {
     release(tabId, {ungroup: true, clearOverlay: true});
   }
+  pendingUploads.clear();
   windowGroups.clear();
 }
 
@@ -234,24 +240,96 @@ async function execute(command, port) {
     await chrome.tabs.remove(tabId);
     return;
   }
+  if (op === "upload_begin") {
+    const files = Array.isArray(command.files) ? command.files : [];
+    const total = files.reduce((acc, f) => acc + (Number(f.size) || 0), 0);
+    if (!command.uploadId || !files.length || total > MAX_UPLOAD_BYTES) {
+      throw new Error("Invalid or oversized upload");
+    }
+    pendingUploads.set(command.uploadId, {
+      tabId,
+      files: files.map(f => ({name: String(f.name || "file"), type: String(f.type || "application/octet-stream"), chunks: []})),
+    });
+    return {ok: true};
+  }
+  if (op === "upload_chunk") {
+    const up = pendingUploads.get(command.uploadId);
+    if (!up || up.tabId !== tabId) throw new Error("Unknown upload session");
+    const slot = up.files[command.fileIndex];
+    if (!slot || typeof command.data !== "string") throw new Error("Invalid upload chunk");
+    slot.chunks.push(command.data);
+    return {ok: true};
+  }
+  if (op === "upload_abort") {
+    const up = pendingUploads.get(command.uploadId);
+    if (up && up.tabId === tabId) pendingUploads.delete(command.uploadId);
+    return {ok: true};
+  }
   if (op === "goto") command.url = webURL(command.url);
   if (tab.frozen || tab.discarded) throw new Error("Background tab frozen or discarded");
   if (tab.status !== "complete" || tab.pendingUrl) return {loading: true};
   webURL(tab.url);
   syncOverlay(tabId);
+  let execCommand = command;
+  if (op === "upload_commit") {
+    const up = pendingUploads.get(command.uploadId);
+    if (!up || up.tabId !== tabId) throw new Error("Unknown upload session");
+    execCommand = {op: "upload", target: command.target || "", files: up.files};
+  }
   const [{result}] = await chrome.scripting.executeScript({
-    target: {tabId}, func: inPage, args: [command]
+    target: {tabId}, func: inPage, args: [execCommand]
   });
+  if (op === "upload_commit" && result && !result.missing && !result.loading) {
+    pendingUploads.delete(command.uploadId);
+  }
   if (!result) throw new Error("Page changed during action. Check state before continuing.");
   if (result.error) throw new Error(result.error);
   return result;
 }
 
 // Runs in Chrome's isolated world in the main frame. Never evaluate caller code.
-function inPage({op, target, value, limit, url}) {
+function inPage({op, target, value, limit, url, files}) {
   if (op === "goto") {
     location.assign(url);
     return {};
+  }
+  if (op === "upload") {
+    const css = target && target.startsWith("css=");
+    let matches;
+    try {
+      const nodes = Array.from(document.querySelectorAll(css ? target.slice(4) : "input[type=file]"));
+      matches = nodes.filter(node => {
+        if (!node.matches("input[type=file]") || node.disabled) return false;
+        if (!target || css) return true;
+        const lbl = (node.getAttribute("aria-label") || node.labels?.[0]?.textContent ||
+          node.title || node.name || node.accept || "").trim();
+        return lbl === target;
+      });
+    } catch {
+      return {error: "Invalid CSS selector"};
+    }
+    if (!matches.length) return {missing: true};
+    if (matches.length !== 1) return {error: "Ambiguous target; supply a unique css= selector"};
+    const input = matches[0];
+    if (files.length > 1 && !input.multiple) {
+      return {error: "File input does not accept multiple files"};
+    }
+    const dt = new DataTransfer();
+    const names = [];
+    for (const item of files) {
+      const parts = item.chunks.map(b64 => {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return bytes;
+      });
+      dt.items.add(new File(parts, item.name, {type: item.type, lastModified: Date.now()}));
+      names.push(item.name);
+    }
+    input.files = dt.files;
+    input.dispatchEvent(new Event("input", {bubbles: true}));
+    input.dispatchEvent(new Event("change", {bubbles: true}));
+    return {files: names};
   }
   const controls = "button,a[href],input,textarea,select,[role=button],[role=link],[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox],[role=option],[role=tab],[role=textbox],[contenteditable=true],[contenteditable='']";
   const skipTags = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "SVG", "HEAD"]);
@@ -298,11 +376,16 @@ function inPage({op, target, value, limit, url}) {
     el.title || el.name || "").trim();
   const info = {title: document.title, url: location.href};
   if (op === "snapshot") {
-    const elements = Array.from(document.querySelectorAll(controls)).filter(visible).slice(0, 100);
+    const isFileInput = el => el.matches("input[type=file]:not(:disabled)");
+    const elements = Array.from(document.querySelectorAll(controls))
+      .filter(el => visible(el) || isFileInput(el))
+      .slice(0, 100);
     return {...info, elements: elements.map(el => ({
       role: el.getAttribute("role") || el.type || el.localName,
       name: label(el).slice(0, 120),
       ...(el.id && {selector: "css=#" + CSS.escape(el.id)}),
+      ...(isFileInput(el) && el.accept && {accept: el.accept}),
+      ...(isFileInput(el) && el.multiple && {multiple: true}),
       ...(el.matches(":disabled") && {disabled: true})
     })), text: readText(document.body, limit)};
   }

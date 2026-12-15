@@ -1,13 +1,19 @@
 """Synchronous background tabs for the persistent cua session."""
 from __future__ import annotations
 
+import base64
 import json
+import mimetypes
+from pathlib import Path
 import secrets
 import time
 
 from .browser_host import DIRECTORY, MAX_BYTES
 from .desktop_host import connect, receive, send
 from .execution import checkpoint
+
+UPLOAD_CHUNK_BYTES = 512 * 1024  # ~683 KiB base64, safely below Chrome's 1 MiB host->ext limit
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MiB total cap per upload call
 
 
 def _request(op, **params):
@@ -84,6 +90,47 @@ class Page:
 
     def goto(self, url: str) -> None:
         self._call("goto", url=url)
+
+    def upload(self, target: str, paths: str | Path | list[str | Path], timeout_s: float = 10) -> list[str]:
+        """Attach local file(s) to an <input type='file'> without opening an OS file dialog."""
+        items = [paths] if isinstance(paths, (str, Path)) else list(paths)
+        if not items:
+            raise ValueError("At least one file path is required")
+        resolved: list[tuple[Path, str, int]] = []
+        total_size = 0
+        for raw in items:
+            file_path = Path(raw).expanduser().resolve()
+            if not file_path.is_file():
+                raise FileNotFoundError(f"Upload file not found: {file_path}")
+            size = file_path.stat().st_size
+            total_size += size
+            if total_size > MAX_UPLOAD_BYTES:
+                raise ValueError(f"Total upload size exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MiB")
+            mime = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+            resolved.append((file_path, mime, size))
+
+        upload_id = secrets.token_hex(12)
+        meta = [{"name": p.name, "type": mime, "size": size} for p, mime, size in resolved]
+        _request("upload_begin", **self._handle, uploadId=upload_id, files=meta)
+        try:
+            for idx, (file_path, _mime, _size) in enumerate(resolved):
+                with file_path.open("rb") as fh:
+                    while chunk := fh.read(UPLOAD_CHUNK_BYTES):
+                        _request(
+                            "upload_chunk",
+                            **self._handle,
+                            uploadId=upload_id,
+                            fileIndex=idx,
+                            data=base64.b64encode(chunk).decode("ascii"),
+                        )
+            res = self._call("upload_commit", timeout_s=timeout_s, uploadId=upload_id, target=target)
+            return res["files"]
+        except BaseException:
+            try:
+                _request("upload_abort", **self._handle, uploadId=upload_id)
+            except Exception:
+                pass
+            raise
 
     def close(self) -> None:
         self._call("close")

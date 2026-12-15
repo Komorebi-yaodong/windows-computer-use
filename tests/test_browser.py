@@ -122,6 +122,9 @@ class ChromiumIntegration(unittest.TestCase):
             <input id="q" placeholder="搜索"><button onclick="document.querySelector('output').innerText =
             document.querySelector('input').value + localStorage.getItem('shared')">查询</button>
             <output></output><div id="ce" contenteditable="true" aria-label="富文本"></div>
+            <input id="up" type="file" multiple accept="image/*,.bin" style="display:none"
+              onchange="document.getElementById('up-log').textContent = Array.from(this.files).map(f => f.name + ':' + f.size).join(',')">
+            <div id="up-log"></div>
             <button>同名</button><button>同名</button>
             <form target="user"><button>跨页提交</button></form>
             <a target="_blank" href="/next">下一页</a></body>""".encode())
@@ -165,6 +168,15 @@ class ChromiumIntegration(unittest.TestCase):
         self.assertIn("中文已登录", run("p.fill('搜索','中文')\np.click('查询')\np.wait_text('已登录')\n"
                                    "inspect(p.get_text('css=output'))\nassert p.scroll(500)>0"))
         self.assertIn("富文本内容", run("p.fill('富文本','富文本内容')\ninspect(p.get_text('css=#ce'))"))
+        # Verify hidden input[type=file] upload with multiple files including >512KiB chunked payload
+        with tempfile.TemporaryDirectory() as up_dir:
+            f1 = Path(up_dir) / "tiny.png"
+            f2 = Path(up_dir) / "big.bin"
+            f1.write_bytes(b"\x89PNG\r\n\x1a\n" + b"a" * 32)
+            f2.write_bytes(b"B" * (600 * 1024))
+            up_out = run(f"names = p.upload('css=#up', [{str(f1)!r}, {str(f2)!r}])\ninspect(names, p.get_text('css=#up-log'))")
+            self.assertIn("tiny.png:40", up_out)
+            self.assertIn(f"big.bin:{600 * 1024}", up_out)
         run("p.click('下一页')")
         ai.wait_for_url("**/next", timeout=3000)
         self.assertIn("/next", run("inspect(p.snapshot())"))
